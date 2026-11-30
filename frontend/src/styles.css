@@ -9,21 +9,21 @@
   --ok-bg: #e7f4ea; --ok: #1f6b34;
   --warn-bg: #fff4dc; --warn: #8a5a00;
   --bad-bg: #fde8e6; --bad: #a3261b;
-  --band-0: #efeee9; --band-1: #e9eef5; --band-2: #ecf3ec; --band-3: #f3ecf3; --band-4: #f5f0e6;
+  --band-0: #ecebe5; --band-1: #e4ebf5; --band-2: #e6f1e6; --band-3: #f1e7f1; --band-4: #f4ecdd;
   --drop-ok: rgba(47, 91, 211, 0.16); --drop-bad: rgba(163, 38, 27, 0.18);
   --add: #1f6b34; --rem: #a3261b;
-  color-scheme: light dark;
+  color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
   font-size: 14px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161618; --panel: #1f1f22; --ink: #ececee; --muted: #9a9aa2; --line: #313136;
-    --accent: #6d8ff0; --accent-ink: #0d0d10;
-    --ok-bg: #16301f; --ok: #8fd6a3; --warn-bg: #3a2d10; --warn: #f2c66b; --bad-bg: #3d1a17; --bad: #f39a90;
-    --band-0: #1d1d20; --band-1: #1b2029; --band-2: #1c241e; --band-3: #251d26; --band-4: #27231b; --add: #8fd6a3; --rem: #f39a90;
-    --drop-ok: rgba(109, 143, 240, 0.22); --drop-bad: rgba(243, 154, 144, 0.22);
-  }
+/* Light is the default. Dark is opt-in from the header toggle. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161618; --panel: #1f1f22; --ink: #ececee; --muted: #9a9aa2; --line: #313136;
+  --accent: #6d8ff0; --accent-ink: #0d0d10;
+  --ok-bg: #16301f; --ok: #8fd6a3; --warn-bg: #3a2d10; --warn: #f2c66b; --bad-bg: #3d1a17; --bad: #f39a90;
+  --band-0: #1d1d20; --band-1: #1b2029; --band-2: #1c241e; --band-3: #251d26; --band-4: #27231b; --add: #8fd6a3; --rem: #f39a90;
+  --drop-ok: rgba(109, 143, 240, 0.22); --drop-bad: rgba(243, 154, 144, 0.22);
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); }

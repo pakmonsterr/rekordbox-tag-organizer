@@ -5,6 +5,7 @@ import { HistoryPage } from "./components/HistoryPage";
 import { ImportWizard } from "./components/ImportWizard";
 import { StatusBanner } from "./components/StatusBanner";
 import { SyncPage } from "./components/SyncPage";
+import { applyTheme, savedTheme, type Theme } from "./theme";
 
 type Tab = "graph" | "sync" | "history";
 
@@ -13,6 +14,12 @@ export function App() {
   const [tab, setTab] = useState<Tab>("graph");
   const [gen, setGen] = useState(0); // bump to reload child pages
   const [stopped, setStopped] = useState(false);
+  const [theme, setTheme] = useState<Theme>(savedTheme);
+  const toggleTheme = () => {
+    const t: Theme = theme === "light" ? "dark" : "light";
+    applyTheme(t);
+    setTheme(t);
+  };
 
   const refresh = useCallback(() => api.status().then(setStatus).catch(() => undefined), []);
   useEffect(() => {
@@ -43,6 +50,10 @@ export function App() {
           </nav>
         )}
         <span className="spacer" />
+        <button className="ghost" data-testid="theme-toggle" onClick={toggleTheme}
+          title={theme === "light" ? "Switch to dark" : "Switch to light"}>
+          {theme === "light" ? "Dark mode" : "Light mode"}
+        </button>
         <button className="ghost" data-testid="quit" onClick={quit}>Quit</button>
       </header>
       <StatusBanner status={status} onChange={refresh} />

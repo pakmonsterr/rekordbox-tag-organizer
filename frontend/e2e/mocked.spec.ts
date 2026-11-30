@@ -58,3 +58,19 @@ test("quit stops the app", async ({ page }) => {
   await expect(page.getByText("rkb organizer has stopped.")).toBeVisible();
   expect(quit).toBe(true);
 });
+
+test.describe("theme", () => {
+  test.use({ colorScheme: "dark" }); // even when macOS is in dark mode…
+  test("light by default, dark is opt-in and remembered", async ({ page }) => {
+    await mock(page, status(), plan());
+    await page.goto("/");
+    const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(await bg()).toBe("rgb(246, 246, 244)"); // …the app starts light
+    await page.getByTestId("theme-toggle").click();
+    expect(await bg()).toBe("rgb(22, 22, 24)");
+    await page.reload();
+    expect(await bg()).toBe("rgb(22, 22, 24)");
+    await page.getByTestId("theme-toggle").click();
+    expect(await bg()).toBe("rgb(246, 246, 244)");
+  });
+});
