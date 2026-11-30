@@ -10,7 +10,7 @@ These rules override convenience. If a task seems to need breaking one, stop and
    - the compatibility check has passed (design.md §5)
    - a verified backup has been written (design.md §6)
    - the owner has explicitly confirmed the diff preview in the UI
-3. **Never delete, move, rename or "clean up"** any file in `~/Library/Pioneer/`. That includes the owner's existing `master.backup*.db` files, even ones named CORRUPT or BAD.
+3. **Never delete, move, rename or "clean up"** any file in `~/Library/Pioneer/`. That includes the owner's existing `master.backup*.db` files, even ones named CORRUPT or BAD. **One sanctioned exception:** `safety.backup.restore_backup` (R-SAFE-6), with rekordbox closed and the owner's confirmation, *moves* the current `master.db`/`-wal`/`-shm` into a pre-restore backup in the app data dir and puts the backup's files in place. Nothing is deleted.
 4. Tasks marked **[HITL]** (human in the loop) need the owner to be present. Prepare the task, then stop and hand over with exact steps.
 5. Only modify My Tag rows the app owns (design.md §3.3). Non-genre tag groups are read-only to this app, forever.
 6. `agentRegistry` contains a rekordbox account token (`agentCredentials`). Never `SELECT *` from it, and never print, log or store its contents. Query only named `registry_id`s such as `localUpdateCount`. Database copies contain the token: ad-hoc copies (temp dirs) are deleted when a task finishes. The only lasting copies are the test fixtures in gitignored `fixtures/live-copy/` (made by `scripts/snapshot_db.sh`, chmod 600), which must never be committed or uploaded.
