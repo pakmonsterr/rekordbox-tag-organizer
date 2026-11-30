@@ -3,6 +3,7 @@
 export type GNode = {
   key: string; name: string; level: number; parents: string[]; rb_tag_id: string | null;
   color?: string | null; // UI-only "#rrggbb"
+  order?: number | null; // UI-only left-to-right position inside its level
 };
 export type GraphDoc = {
   version: string | null;

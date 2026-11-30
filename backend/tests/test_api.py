@@ -313,3 +313,17 @@ def test_graph_color(env: Env):
     assert "color: '#3366ff'" in env.paths.graph_file.read_text()
     bad = [dict(n, color="blue") if n["key"] == "kpop" else n for n in r.json()["nodes"]]
     assert env.put("/api/graph", json={"version": r.json()["version"], "nodes": bad}).status_code == 422
+
+
+def test_graph_order(env: Env):
+    env.approve_and_import()
+    g = env.get("/api/graph").json()
+    nodes = [dict(n, order=2) if n["key"] == "kpop" else n for n in g["nodes"]]
+    r = env.put("/api/graph", json={"version": g["version"], "nodes": nodes})
+    assert r.status_code == 200
+    assert next(n for n in r.json()["nodes"] if n["key"] == "kpop")["order"] == 2
+    assert "order: 2" in env.paths.graph_file.read_text()
+    bad = [dict(n, order=-1) if n["key"] == "kpop" else n for n in r.json()["nodes"]]
+    assert env.put("/api/graph", json={"version": r.json()["version"], "nodes": bad}).status_code == 422
+    # order is display-only: the sync plan doesn't change because of it
+    assert env.post("/api/sync/preview").status_code == 200

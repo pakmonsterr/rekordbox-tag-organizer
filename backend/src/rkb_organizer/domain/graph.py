@@ -36,6 +36,7 @@ class Node:
     parents: tuple[str, ...] = ()
     rb_tag_id: str | None = None
     color: str | None = None   # UI-only display color "#rrggbb"; never sent to rekordbox
+    order: int | None = None   # UI-only left-to-right position inside its level; never sent to rekordbox
 
 
 def norm_name(name: str) -> str:
@@ -166,6 +167,8 @@ class Graph:
                 out.append((n.key, f"'{n.key}': level must be a whole number ≥ 0"))
             if n.color is not None and not COLOR_RE.match(n.color):
                 out.append((n.key, f"'{n.name}': color must look like #ff8800"))
+            if n.order is not None and (not isinstance(n.order, int) or isinstance(n.order, bool) or n.order < 0):
+                out.append((n.key, f"'{n.name}': order must be a whole number ≥ 0"))
             nn = norm_name(n.name)
             if nn in seen:
                 out.append((n.key, f"duplicate name '{n.name}' (also '{seen[nn]}')"))
@@ -233,6 +236,11 @@ class Graph:
     def set_color(self, key: str, color: str | None) -> None:
         c = self.copy()
         c.nodes[key] = replace(c.nodes[key], color=color.lower() if color else None)
+        self._commit(c)
+
+    def set_order(self, key: str, order: int | None) -> None:
+        c = self.copy()
+        c.nodes[key] = replace(c.nodes[key], order=order)
         self._commit(c)
 
     def set_rb_tag_id(self, key: str, tag_id: str | None) -> None:

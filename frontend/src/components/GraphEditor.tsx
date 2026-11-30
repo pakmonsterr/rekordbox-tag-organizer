@@ -16,7 +16,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type GNode, type GraphDoc } from "../api";
 import { edgeProblem, levelProblem, normName, problems as localProblems, slugify } from "../graphlogic";
-import { layout, levelAt, NEW_BAND_H, NODE_H, type Layout } from "../layout";
+import { BAND_PAD, layout, levelAt, NEW_BAND_H, NODE_H, NODE_W, ROW_H, type Layout } from "../layout";
 import { Modal } from "./Modal";
 
 type GenreData = { node: GNode; counts?: { leaf: number; closure: number }; hit: boolean; bad: boolean };
@@ -111,6 +111,11 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const rewireRef = useRef<Rewire | null>(null);
   const setRewire = (r: Rewire | null) => { rewireRef.current = r; setRewireState(r); };
   const flow = useReactFlow();
+  // pulling a cable off a genre's in port (top): which cable, once we know
+  type Pull = { child: string; parent: string | null; x: number; y: number };
+  const [pull, setPullState] = useState<Pull | null>(null);
+  const pullRef = useRef<Pull | null>(null);
+  const setPull = (p: Pull | null) => { pullRef.current = p; setPullState(p); };
   // hold Space to pan from anywhere, even when starting on a genre or a line
   const [spaceHeld, setSpaceHeld] = useState(false);
   useEffect(() => {
@@ -140,7 +145,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const badKeys = new Set(local.map((p) => p.node));
 
   // layout on structural change
-  const shape = useMemo(() => JSON.stringify(draft.map((n) => [n.key, n.level, n.parents])), [draft]);
+  const shape = useMemo(() => JSON.stringify(draft.map((n) => [n.key, n.level, n.parents, n.order ?? null])), [draft]);
   useEffect(() => {
     let live = true;
     layout(draft).then((l) => live && setLay(l));
@@ -167,6 +172,9 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     data: { node: n, counts: doc?.counts?.[n.key], hit: hits.includes(n.key), bad: badKeys.has(n.key) },
     selected: n.key === sel,
     draggable: true,
+    // Hand back the size React Flow already measured. A node object without it is hidden until
+    // it's measured again, which made every genre flicker on each frame of a drag.
+    measured: flow.getInternalNode(n.key)?.measured,
   }));
   // while dragging: which level the node would land in, and whether that's allowed
   const dropLevel = drag ? levelAt(lay.bands, drag.y + NODE_H / 2) : null;
@@ -174,7 +182,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     ? levelProblem(byKey, drag.id, dropLevel) : null;
   const lastBand = lay.bands[lay.bands.length - 1];
   const rfEdges: Edge[] = draft.flatMap((n) =>
-    n.parents.map((p) => {
+    n.parents.filter((p) => !(pull?.child === n.key && pull.parent === p)).map((p) => {
       const id = `${p}->${n.key}`;
       const sel = id === selEdge;
       // Many cables can share one jack (all of EDM's children leave its out port), so an
@@ -198,7 +206,10 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     setErrors([]);
     update(child, { parents: [...byKey.get(child)!.parents, parent] });
   };
-  const onConnect = (c: Connection) => c.source && c.target && connect(c.source, c.target);
+  const onConnect = (c: Connection) => {
+    if (pullRef.current) return; // pulling a cable off an in port: handled in onConnectEnd
+    if (c.source && c.target) connect(c.source, c.target);
+  };
 
   // --- cable-style rewiring ---------------------------------------------------
   const unlink = (parent: string, child: string) => {
@@ -258,6 +269,59 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     if (r.moving === "child") relink(r.parent, r.child, r.parent, onto); // parent now feeds `onto`
     else relink(r.parent, r.child, onto, r.child);                       // `onto` becomes the parent
   };
+  // Dragging from an in port that has cables plugged in pulls a cable out (like a patch cable),
+  // instead of starting a new line. With several cables in one port, the one pulled is the one
+  // whose parent lies closest to the direction you drag in.
+  const portCenter = (key: string, cls: "in" | "out") => {
+    const r = document.querySelector(`[data-testid="node-${key}"] .port.${cls}`)?.getBoundingClientRect();
+    return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+  };
+  const pickParent = (child: string, x0: number, y0: number, x: number, y: number): string | null => {
+    const ps = byKey.get(child)?.parents ?? [];
+    if (ps.length <= 1) return ps[0] ?? null;
+    const dx = x - x0, dy = y - y0, len = Math.hypot(dx, dy) || 1;
+    let best: string | null = null, bestCos = -Infinity;
+    for (const p of ps) {
+      const c = portCenter(p, "out");
+      if (!c) continue;
+      const ux = c.x - x0, uy = c.y - y0, ul = Math.hypot(ux, uy) || 1;
+      const cos = (dx * ux + dy * uy) / (len * ul);
+      if (cos > bestCos) { bestCos = cos; best = p; }
+    }
+    return best;
+  };
+  const onConnectStart = (e: MouseEvent | TouchEvent, h: { nodeId: string | null; handleType: string | null }) => {
+    if (h.handleType !== "target" || !h.nodeId) return;
+    const c = byKey.get(h.nodeId);
+    if (!c || !c.parents.length) return; // empty in port: drawing a new line, as usual
+    const { x, y } = "touches" in e ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : { x: e.clientX, y: e.clientY };
+    setPull({ child: c.key, parent: c.parents.length === 1 ? c.parents[0] : null, x, y });
+    setSel(null); setSelEdge(null);
+  };
+  useEffect(() => {
+    if (!pull || pull.parent) return;
+    const onMove = (e: PointerEvent) => {
+      const p = pullRef.current;
+      if (!p || p.parent || Math.hypot(e.clientX - p.x, e.clientY - p.y) < 12) return;
+      setPull({ ...p, parent: pickParent(p.child, p.x, p.y, e.clientX, e.clientY) });
+    };
+    window.addEventListener("pointermove", onMove);
+    return () => window.removeEventListener("pointermove", onMove);
+  });
+  const onConnectEnd = (e: MouseEvent | TouchEvent) => {
+    const p = pullRef.current;
+    setPull(null);
+    if (!p) return;
+    const { x, y } = point(e);
+    const parent = p.parent ?? pickParent(p.child, p.x, p.y, x, y);
+    if (!parent) return;
+    const onto = nodeAt(x, y);
+    if (!onto) return unlink(parent, p.child);              // dropped on empty canvas: unplug
+    if (onto === p.child) return;                            // dropped back where it was
+    if (onto === parent) return setErrors(["A genre can't be linked to itself."]);
+    relink(parent, p.child, parent, onto);                   // parent now feeds `onto`
+  };
+
   // Delete / Backspace removes the selected line
   useEffect(() => {
     if (!selEdge) return;
@@ -284,9 +348,40 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     setErrors([]);
     update(key, { level });
   };
-  const onDragStop = (id: string, y: number) => {
+  /** Where in level `level`'s reading order (rows, then left to right) a genre dropped at x,y goes. */
+  const slotAt = (key: string, level: number, x: number, y: number): string[] => {
+    const band = lay.bands.find((b) => b.level === level);
+    const rowOf = (py: number) => (band ? Math.round((py - band.y - BAND_PAD) / ROW_H) : 0);
+    const others = draft.filter((n) => n.level === level && n.key !== key)
+      .map((n) => ({ key: n.key, p: lay.pos.get(n.key) ?? { x: 0, y: 0 } }))
+      .sort((a, b) => (rowOf(a.p.y) - rowOf(b.p.y)) || (a.p.x - b.p.x));
+    const row = band ? Math.max(0, Math.floor((y + NODE_H / 2 - band.y - BAND_PAD) / ROW_H)) : 0;
+    const cx = x + NODE_W / 2;
+    const at = others.filter((o) => rowOf(o.p.y) < row || (rowOf(o.p.y) === row && o.p.x + NODE_W / 2 < cx)).length;
+    const keys = others.map((o) => o.key);
+    keys.splice(at, 0, key);
+    return keys;
+  };
+  const currentOrder = (level: number) => draft.filter((n) => n.level === level)
+    .map((n) => ({ key: n.key, p: lay.pos.get(n.key) ?? { x: 0, y: 0 } }))
+    .sort((a, b) => (a.p.y - b.p.y) || (a.p.x - b.p.x)).map((o) => o.key);
+  const onDragStop = (id: string, x: number, y: number) => {
     setDrag(null); // the node snaps to its band slot via the layout
-    setLevel(id, levelAt(lay.bands, y + NODE_H / 2));
+    const n = byKey.get(id);
+    if (!n) return;
+    const level = levelAt(lay.bands, y + NODE_H / 2);
+    if (level !== n.level) {
+      const why = levelProblem(byKey, id, level);
+      if (why) return setErrors([why]);
+    }
+    const keys = slotAt(id, level, x, y);
+    if (level === n.level && keys.join() === currentOrder(level).join()) return; // dropped back in place
+    setErrors([]);
+    const order = new Map(keys.map((k, i) => [k, i]));
+    setDraft((d) => d.map((m) => {
+      if (m.key === id) return { ...m, level, order: order.get(id)! };
+      return order.has(m.key) && m.order !== order.get(m.key) ? { ...m, order: order.get(m.key)! } : m;
+    }));
   };
 
   const save = async () => {
@@ -373,6 +468,8 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             edges={rfEdges}
             nodeTypes={nodeTypes}
             onConnect={onConnect}
+            onConnectStart={onConnectStart}
+            onConnectEnd={onConnectEnd}
             onNodeClick={(_, n) => setSel(n.id)}
             onPaneClick={() => { setSel(null); setSelEdge(null); }}
             onEdgeClick={(_, e) => { setSelEdge(e.id); setSel(null); }}
@@ -384,7 +481,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             deleteKeyCode={null}
             onNodeDragStart={(_, n) => setDrag({ id: n.id, ...n.position })}
             onNodeDrag={(_, n) => setDrag({ id: n.id, ...n.position })}
-            onNodeDragStop={(_, n) => onDragStop(n.id, n.position.y)}
+            onNodeDragStop={(_, n) => onDragStop(n.id, n.position.x, n.position.y)}
             connectionRadius={36}
             minZoom={0.1}
             maxZoom={2.5}
@@ -422,6 +519,13 @@ function Editor({ onSaved }: { onSaved: () => void }) {
                 : `Drop on a genre to make it the parent of ${byKey.get(rewire.child)?.name}, or on empty space to unplug`}
             </div>
           )}
+          {pull && (
+            <div className="drag-tip ok" role="status" data-testid="pull-tip">
+              {pull.parent
+                ? `Pulling ${byKey.get(pull.parent)?.name} → ${byKey.get(pull.child)?.name}: drop on empty space to unplug, or on a genre to make it a child of ${byKey.get(pull.parent)?.name}`
+                : "Drag toward the parent whose cable you want to pull out"}
+            </div>
+          )}
           {selEdge && !rewire && (
             <div className="drag-tip ok" role="status" data-testid="edge-tip">
               {byKey.get(selEdge.split("->")[0])?.name} → {byKey.get(selEdge.split("->")[1])?.name}
@@ -445,10 +549,10 @@ function Editor({ onSaved }: { onSaved: () => void }) {
           ) : (
             <div className="hint">
               <p>Click a genre to edit it.</p>
-              <p>Drag a genre into another band to change its level.</p>
+              <p>Drag a genre into another band to change its level, or sideways to reorder it within its level.</p>
               <p>Move around: drag empty space, scroll with two fingers, or hold <b>Space</b> and drag anywhere (even over genres). Pinch or ⌘-scroll to zoom.</p>
               <p>Drag from a genre's <b>out</b> port (bottom) to another genre's <b>in</b> port (top) to make the second one its child.</p>
-              <p>Lines work like cables: drag a line's end off a genre's <b>in</b> port and drop it on another genre to re-plug it, or on empty space to unplug. Click a line first to grab its other end too, or press Delete to remove it.</p>
+              <p>Lines work like cables: pull a line out of a genre's <b>in</b> port (top) and drop it on another genre to re-plug it, or on empty space to unplug. Click a line first to grab its other end too, or press Delete to remove it.</p>
               <p>{draft.length} genres · {lay.bands.length} levels</p>
             </div>
           )}
@@ -479,7 +583,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-const strip = (n: GNode) => ({ key: n.key, name: n.name, level: n.level, parents: n.parents, color: n.color ?? null });
+const strip = (n: GNode) => ({ key: n.key, name: n.name, level: n.level, parents: n.parents, color: n.color ?? null, order: n.order ?? null });
 
 function NodePanel(p: {
   node: GNode; all: GNode[]; byKey: Map<string, GNode>; counts?: { leaf: number; closure: number };

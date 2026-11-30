@@ -123,3 +123,20 @@ def test_bad_color_rejected():
     bad = HAND.replace("    name: House\n", "    name: House\n    color: orange\n")
     with pytest.raises(GraphFileError, match="color must look like"):
         GraphFile.loads(bad)
+
+
+def test_order_round_trip_and_removal():
+    gf = GraphFile.loads(HAND)
+    gf.graph.set_order("house", 3)
+    out = gf.dumps()
+    assert "    order: 3\n" in out
+    assert GraphFile.loads(out).graph.nodes["house"].order == 3
+    gf2 = GraphFile.loads(out)
+    gf2.graph.set_order("house", None)
+    assert gf2.dumps() == HAND
+
+
+def test_bad_order_rejected():
+    bad = HAND.replace("    name: House\n", "    name: House\n    order: first\n")
+    with pytest.raises(GraphFileError, match="order must be a whole number"):
+        GraphFile.loads(bad)

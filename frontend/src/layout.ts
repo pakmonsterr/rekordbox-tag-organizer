@@ -7,8 +7,8 @@ import type { GNode } from "./api";
 export const NODE_W = 180;
 export const NODE_H = 58;
 const GAP_X = 24;
-const ROW_H = NODE_H + 44;
-const BAND_PAD = 30; // room for the band label
+export const ROW_H = NODE_H + 44;
+export const BAND_PAD = 30; // room for the band label
 export const PER_ROW = 8;
 
 export type Band = { level: number; y: number; h: number };
@@ -45,7 +45,9 @@ export async function layout(nodes: GNode[]): Promise<Layout> {
   const elkX = new Map((res.children ?? []).map((c) => [c.id, c.x ?? 0]));
   const maxLevel = Math.max(0, ...nodes.map((n) => n.level));
   const perLevel = Array.from({ length: maxLevel + 1 }, (_, l) =>
-    nodes.filter((n) => n.level === l).sort((a, b) => (elkX.get(a.key)! - elkX.get(b.key)!) || a.name.localeCompare(b.name)),
+    nodes.filter((n) => n.level === l).sort((a, b) =>
+      // a saved order (from dragging sideways) wins; genres without one follow, in elk's order
+      ((a.order ?? Infinity) - (b.order ?? Infinity)) || (elkX.get(a.key)! - elkX.get(b.key)!) || a.name.localeCompare(b.name)),
   );
   const cols = Math.max(1, ...perLevel.map((l) => Math.min(PER_ROW, l.length)));
   const multiRow = perLevel.some((l) => l.length > PER_ROW);

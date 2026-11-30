@@ -237,6 +237,98 @@ test.describe.serial("main path", () => {
     expect(yaml()).toMatch(/trance:\n\s+name: trance\n\s+level: 1\n\s+parents: \[\]/);
   });
 
+  test("drag without flicker, pull cables out of in ports, reorder sideways", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("node-edm")).toBeVisible();
+    const fit = async () => { await page.getByRole("button", { name: "Fit View" }).click(); await page.waitForTimeout(500); };
+    const parentsOf = async (key: string) => {
+      await fit();
+      await page.getByTestId(`node-${key}`).click();
+      return (await page.locator(".chip").allTextContents()).map((c) => c.replace("×", "").trim());
+    };
+    const center = async (l: Locator) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const inPort = (key: string) => page.locator(`[data-testid="node-${key}"] .port.in`);
+    const outPort = (key: string) => page.locator(`[data-testid="node-${key}"] .port.out`);
+    const empty = async () => { const b = (await page.getByTestId("band-0").boundingBox())!; return { x: b.x + 40, y: b.y - 40 }; };
+
+    // 1. while dragging a genre between levels, no other genre is hidden at any frame
+    await fit();
+    const pop = await center(page.getByTestId("node-pop"));
+    const band2 = (await page.getByTestId("band-0").boundingBox())!;
+    await page.mouse.move(pop.x, pop.y);
+    await page.mouse.down();
+    let hiddenSeen = 0;
+    for (let i = 1; i <= 20; i++) {
+      await page.mouse.move(pop.x + i * 3, pop.y + (band2.y + 20 - pop.y) * (i / 20));
+      hiddenSeen += await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".react-flow__node")].filter((n) => getComputedStyle(n).visibility === "hidden").length);
+    }
+    await page.mouse.move(pop.x, pop.y, { steps: 5 });
+    await page.mouse.up();
+    expect(hiddenSeen).toBe(0);
+    await expect(page.getByRole("button", { name: "Discard" })).toBeDisabled(); // dropped back in place: no change
+
+    // 2. pull kpop's only cable out of its in port onto empty canvas → orphaned
+    await fit();
+    let a = await center(inPort("kpop")), e = await empty();
+    await page.mouse.move(a.x, a.y); await page.mouse.down();
+    await page.mouse.move(a.x + 5, a.y - 15, { steps: 3 });
+    await expect(page.getByTestId("pull-tip")).toContainText("non-EDM → kpop");
+    await page.mouse.move(e.x, e.y, { steps: 12 }); await page.mouse.up();
+    expect(await parentsOf("kpop")).toEqual([]);
+
+    // 3. pull jpop's cable out and plug it into big room → non-EDM now feeds big room
+    await fit();
+    a = await center(inPort("jpop"));
+    const br = await center(page.getByTestId("node-big-room"));
+    await page.mouse.move(a.x, a.y); await page.mouse.down();
+    await page.mouse.move(br.x, br.y, { steps: 15 }); await page.mouse.up();
+    expect(await parentsOf("jpop")).toEqual([]);
+    expect(await parentsOf("big-room")).toEqual(["non-EDM"]);
+
+    // 4. two cables in one port: pulling toward non-EDM takes non-EDM's cable, EDM's stays
+    await fit();
+    await drag(page, outPort("non-edm"), inPort("ukg"));
+    expect(await parentsOf("ukg")).toEqual(["EDM", "non-EDM"]);
+    await fit();
+    a = await center(inPort("ukg"));
+    const ne = await center(outPort("non-edm"));
+    const d = Math.hypot(ne.x - a.x, ne.y - a.y);
+    await page.mouse.move(a.x, a.y); await page.mouse.down();
+    await page.mouse.move(a.x + ((ne.x - a.x) / d) * 30, a.y + ((ne.y - a.y) / d) * 30, { steps: 5 });
+    await expect(page.getByTestId("pull-tip")).toContainText("non-EDM → ukg");
+    e = await empty();
+    await page.mouse.move(e.x, e.y, { steps: 12 }); await page.mouse.up();
+    expect(await parentsOf("ukg")).toEqual(["EDM"]);
+
+    // 5. drag a genre sideways past its neighbour: they swap, the level stays, order is saved
+    await fit();
+    const l1 = await page.evaluate(() => {
+      const band = document.querySelector('[data-testid="band-1"]')!.getBoundingClientRect();
+      const l1 = [...document.querySelectorAll<HTMLElement>(".react-flow__node")]
+        .map((n) => ({ id: n.dataset.id!, r: n.getBoundingClientRect() }))
+        .filter((n) => n.r.y > band.y && n.r.y < band.y + 130);
+      const top = Math.min(...l1.map((n) => n.r.y)); // first row of the band only
+      return l1.filter((n) => n.r.y < top + 5).sort((p, q) => p.r.x - q.r.x).map((n) => n.id);
+    });
+    const [first, second] = l1;
+    const f = await center(page.getByTestId(`node-${first}`)), sc = (await page.getByTestId(`node-${second}`).boundingBox())!;
+    await page.mouse.move(f.x, f.y); await page.mouse.down();
+    await page.mouse.move(f.x + 5, f.y + 3, { steps: 3 });
+    await page.mouse.move(sc.x + sc.width - 10, f.y, { steps: 15 }); await page.mouse.up();
+    await page.waitForTimeout(300);
+    const after = { a: (await page.getByTestId(`node-${first}`).boundingBox())!, b: (await page.getByTestId(`node-${second}`).boundingBox())! };
+    expect(after.b.x).toBeLessThan(after.a.x);
+    expect(Math.abs(after.a.y - after.b.y)).toBeLessThan(5);
+
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Saved genres.yaml")).toBeVisible();
+    const y = yaml();
+    const ord = (k: string) => Number(new RegExp(`\\n  ${k}:\\n(?:    .*\\n)*?    order: (\\d+)`).exec(y)?.[1]);
+    expect(ord(second)).toBeLessThan(ord(first));
+    expect(y).toMatch(/kpop:\n\s+name: kpop\n\s+level: 1\n\s+parents: \[\]/);
+  });
+
   test("P6.4 preview and commit to the copy", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: "Sync", exact: true }).click();
