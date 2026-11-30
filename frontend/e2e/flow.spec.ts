@@ -87,6 +87,19 @@ test.describe.serial("main path", () => {
     await expect(page.getByLabel("Level")).toHaveValue("3");
     await expect(page.getByTestId("band-3")).toBeVisible();
 
+    // zoom in / out / fit
+    const pct = async () => parseInt((await page.getByTestId("zoom-level").textContent())!, 10);
+    const z0 = await pct();
+    await page.getByRole("group", { name: "Zoom" }).getByRole("button", { name: "Zoom in" }).click();
+    await expect.poll(pct).toBeGreaterThan(z0);
+    await page.getByRole("group", { name: "Zoom" }).getByRole("button", { name: "Zoom out" }).click();
+    await page.getByRole("group", { name: "Zoom" }).getByRole("button", { name: "Zoom out" }).click();
+    await expect.poll(pct).toBeLessThan(z0);
+    await page.getByTestId("zoom-level").click();
+    await expect.poll(pct).toBe(100);
+    await page.getByRole("button", { name: "Fit graph" }).click();
+    await expect.poll(pct).toBeLessThan(100); // whole graph fits again
+
     // bands are tinted differently per level
     const bg = (t: string) => page.getByTestId(t).evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(await bg("band-0")).not.toBe(await bg("band-1"));

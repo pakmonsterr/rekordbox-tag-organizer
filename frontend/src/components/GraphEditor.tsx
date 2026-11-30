@@ -6,6 +6,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  useViewport,
   ViewportPortal,
   type Connection,
   type Edge,
@@ -51,6 +52,34 @@ function readableOn(hex: string): string {
 }
 function shade(hex: string, amt: number): string {
   return "#" + rgb(hex).map((v) => Math.round(Math.min(255, Math.max(0, v + v * amt))).toString(16).padStart(2, "0")).join("");
+}
+
+/** Zoom bar (−, %, +, fit). Also: scroll/pinch on the canvas, and + − 0 keys. */
+function ZoomBar() {
+  const flow = useReactFlow();
+  const { zoom } = useViewport();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "+" || e.key === "=") flow.zoomIn({ duration: 150 });
+      else if (e.key === "-" || e.key === "_") flow.zoomOut({ duration: 150 });
+      else if (e.key === "0") flow.fitView({ padding: 0.08, duration: 200 });
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [flow]);
+  return (
+    <div className="zoombar" role="group" aria-label="Zoom">
+      <button aria-label="Zoom out" title="Zoom out (−)" onClick={() => flow.zoomOut({ duration: 150 })}>−</button>
+      <button className="zoom-pct" title="Reset to 100%" data-testid="zoom-level"
+        onClick={() => flow.zoomTo(1, { duration: 200 })}>{Math.round(zoom * 100)}%</button>
+      <button aria-label="Zoom in" title="Zoom in (+)" onClick={() => flow.zoomIn({ duration: 150 })}>+</button>
+      <button aria-label="Fit graph" title="Fit whole graph (0)" onClick={() => flow.fitView({ padding: 0.08, duration: 200 })}>Fit</button>
+    </div>
+  );
 }
 
 export function GraphEditor(props: { onSaved: () => void }) {
@@ -224,6 +253,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
           }}
         />
         <button onClick={() => setAdding(true)}>+ Add genre</button>
+        <ZoomBar />
         <span className="spacer" />
         {dirty && <span className="dirty">Unsaved changes</span>}
         {notice && <span className="notice">{notice}</span>}
@@ -249,6 +279,10 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             onNodeDragStop={(_, n) => onDragStop(n.id, n.position.y)}
             connectionRadius={36}
             minZoom={0.1}
+            maxZoom={2.5}
+            zoomOnScroll
+            zoomOnPinch
+            zoomOnDoubleClick={false}
             proOptions={{ hideAttribution: true }}
           >
             <ViewportPortal>

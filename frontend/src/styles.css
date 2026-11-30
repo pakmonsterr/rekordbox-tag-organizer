@@ -74,6 +74,10 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .editor > .errors { margin: 8px 16px 0; }
 .search { min-width: 220px; }
 .dirty { color: var(--warn); font-size: 12px; }
+.zoombar { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.zoombar button { border: none; border-radius: 0; padding: 5px 10px; min-width: 32px; }
+.zoombar button + button { border-left: 1px solid var(--line); }
+.zoombar .zoom-pct { min-width: 56px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .notice { color: var(--ok); font-size: 12px; }
 .editor-body { flex: 1; display: flex; min-height: 0; }
 .canvas { flex: 1; min-width: 0; }
@@ -115,7 +119,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .color-row input[type="color"] { width: 40px; height: 30px; padding: 2px; cursor: pointer; }
 .color-row .hex { width: 96px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
 .react-flow { --xy-background-color: transparent; --xy-controls-button-background-color: var(--panel); --xy-controls-button-background-color-hover: var(--bg); --xy-controls-button-color: var(--ink); --xy-controls-button-color-hover: var(--ink); --xy-controls-button-border-color: var(--line); --xy-edge-stroke: var(--muted); --xy-handle-background-color: var(--muted); }
-.react-flow__controls button { background: var(--panel); color: var(--ink); fill: var(--ink); border-color: var(--line); }
+.react-flow__controls button { background: var(--panel); color: var(--ink); fill: var(--ink); border-color: var(--line); padding: 5px; border-radius: 0; }
 .react-flow__controls button svg { fill: var(--ink); }
 .react-flow__edge-path { stroke: var(--muted); }
 
