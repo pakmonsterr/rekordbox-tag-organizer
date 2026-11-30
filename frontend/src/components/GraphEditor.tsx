@@ -111,6 +111,18 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const rewireRef = useRef<Rewire | null>(null);
   const setRewire = (r: Rewire | null) => { rewireRef.current = r; setRewireState(r); };
   const flow = useReactFlow();
+  // hold Space to pan from anywhere, even when starting on a genre or a line
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  useEffect(() => {
+    const typing = (e: KeyboardEvent) => (e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable]");
+    const down = (e: KeyboardEvent) => { if (e.code === "Space" && !typing(e)) { e.preventDefault(); setSpaceHeld(true); } };
+    const up = (e: KeyboardEvent) => { if (e.code === "Space") setSpaceHeld(false); };
+    const blur = () => setSpaceHeld(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
+  }, []);
 
   const load = useCallback(async () => {
     const d = await api.graph(true).catch(() => api.graph(false));
@@ -355,7 +367,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
         </div>
       )}
       <div className="editor-body">
-        <div className="canvas">
+        <div className={`canvas${spaceHeld ? " space-pan" : ""}`}>
           <ReactFlow
             nodes={rfNodes}
             edges={rfEdges}
@@ -376,7 +388,9 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             connectionRadius={36}
             minZoom={0.1}
             maxZoom={2.5}
-            zoomOnScroll
+            panOnDrag={[0, 1]}
+            panOnScroll
+            panActivationKeyCode="Space"
             zoomOnPinch
             zoomOnDoubleClick={false}
             proOptions={{ hideAttribution: true }}
@@ -432,6 +446,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             <div className="hint">
               <p>Click a genre to edit it.</p>
               <p>Drag a genre into another band to change its level.</p>
+              <p>Move around: drag empty space, scroll with two fingers, or hold <b>Space</b> and drag anywhere (even over genres). Pinch or ⌘-scroll to zoom.</p>
               <p>Drag from a genre's <b>out</b> port (bottom) to another genre's <b>in</b> port (top) to make the second one its child.</p>
               <p>Lines work like cables: drag a line's end off a genre's <b>in</b> port and drop it on another genre to re-plug it, or on empty space to unplug. Click a line first to grab its other end too, or press Delete to remove it.</p>
               <p>{draft.length} genres · {lay.bands.length} levels</p>

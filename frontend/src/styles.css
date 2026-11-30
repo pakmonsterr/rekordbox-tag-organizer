@@ -169,3 +169,11 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .react-flow__edge:hover .react-flow__edge-path { stroke: var(--ink); }
 .react-flow__edgeupdater { cursor: grab; }
 .drag-tip[data-testid="edge-tip"] { pointer-events: auto; }
+
+/* Space held: everything on the canvas lets the pointer through to the pane, so a drag pans */
+.canvas.space-pan .react-flow__nodes *,
+.canvas.space-pan .react-flow__edges *,
+.canvas.space-pan .react-flow__node,
+.canvas.space-pan .react-flow__edge { pointer-events: none !important; }
+.canvas.space-pan .react-flow__pane { cursor: grab; }
+.canvas.space-pan .react-flow__pane.dragging { cursor: grabbing; }

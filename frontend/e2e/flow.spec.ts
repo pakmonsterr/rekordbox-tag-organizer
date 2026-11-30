@@ -117,6 +117,54 @@ test.describe.serial("main path", () => {
     await expect(page.getByTestId("node-groove")).toHaveCSS("border-radius", "18px");
   });
 
+  test("panning when zoomed in: scroll, drag empty space, Space+drag over a genre", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("node-edm")).toBeVisible();
+    await page.waitForTimeout(800);
+    const vp = () => page.evaluate(() => {
+      const m = document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/)!;
+      return { x: +m[1], y: +m[2], s: +m[3] };
+    });
+    const zoom = page.getByRole("group", { name: "Zoom" });
+    for (let i = 0; i < 4; i++) await zoom.getByRole("button", { name: "Zoom in" }).click();
+    await page.waitForTimeout(500);
+    const box = (await page.locator(".react-flow").boundingBox())!;
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+
+    // two-finger scroll pans instead of zooming
+    let a = await vp();
+    await page.mouse.move(cx, cy);
+    await page.mouse.wheel(120, 200);
+    await page.waitForTimeout(300);
+    let b = await vp();
+    expect(b.s).toBeCloseTo(a.s, 3);
+    expect(b.x).toBeLessThan(a.x);
+    expect(b.y).toBeLessThan(a.y);
+
+    // Space + drag starting on a genre pans and leaves the genre in place
+    // pick a genre that is fully on screen after the scroll
+    let nb = null as null | { x: number; y: number; width: number; height: number };
+    for (const n of await page.locator(".react-flow__node").all()) {
+      const r = await n.boundingBox();
+      if (r && r.x > box.x + 20 && r.y > box.y + 20 && r.x + r.width + 140 < box.x + box.width && r.y + r.height + 80 < box.y + box.height) { nb = r; break; }
+    }
+    expect(nb).not.toBeNull();
+    expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".react-flow__node"), [nb!.x + nb!.width / 2, nb!.y + nb!.height / 2])).toBe(true);
+    const before = await yaml();
+    a = await vp();
+    await page.keyboard.down("Space");
+    await page.mouse.move(nb!.x + nb!.width / 2, nb!.y + nb!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(nb!.x + nb!.width / 2 + 120, nb!.y + nb!.height / 2 + 60, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up("Space");
+    b = await vp();
+    expect(b.x - a.x).toBeCloseTo(120, -1);
+    expect(b.y - a.y).toBeCloseTo(60, -1);
+    await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(await yaml()).toBe(before);
+  });
+
   test("cables: unplug, re-plug either end, select + Delete", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("node-edm")).toBeVisible();
