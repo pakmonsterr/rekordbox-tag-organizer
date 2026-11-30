@@ -123,6 +123,14 @@ Goal: prove that rows we write show up in rekordbox 6 and 7 and survive a relaun
 ---
 
 ## P5 — HTTP API
+- [x] P5.1 — 2026-11-30: `api.py` + `server.py` + `rkb serve`. Covers every design §8 endpoint, plus `GET /api/import/proposal`, `POST /api/graph/adopt` (R-SYNC-9) and `GET /api/graph?counts=1` (R-GRAPH-8).
+  - Hardening: only loopback Host headers are accepted (blocks DNS rebinding). POST/PUT need an `X-RKB: 1` header. No CORS. The server refuses to bind anything but loopback.
+  - `PUT /api/graph` ignores client `rb_tag_id`/`managed_groups` (ownership can't be widened from the UI) and uses a file-version check (409 when stale).
+  - Each sync backup now also holds the pre-sync `genres.yaml`/`snapshot.json`, so `POST /api/restore/{log_id}` puts the database, graph and snapshot back together.
+  - Idle shutdown after 2 h without a request; `/api/quit` stops the server.
+  - Deviation: API tests run against library **copies** with the process check mocked, not FakeAdapter. That's stronger, since it exercises the real writer.
+  - 18 API tests, 137 total. Live smoke test: health, status, header guard, quit and bind refusal all work.
+
 - [ ] **P5.1 FastAPI app** (design §8): bound to 127.0.0.1 only; `/api/health`, `/api/quit`, status, compat approve, graph GET/PUT (server-side validation), library tags, import, sync preview and commit, log, restore. Idle shutdown after 2 h without a heartbeat.
   **[AUTO]** API tests with FakeAdapter for every endpoint; a test that the server refuses to bind to non-loopback addresses; an idle-shutdown test with a shortened timer.
 

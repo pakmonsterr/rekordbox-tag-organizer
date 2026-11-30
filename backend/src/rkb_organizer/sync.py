@@ -200,6 +200,7 @@ def commit(paths: Paths, token: str, opts: SyncOptions | None = None, *,
     # 4. backup
     backup = bk.create_backup(paths.library_dir, paths.backups_dir, key, label="sync")
     entry["backup"] = str(backup.path)
+    _stash_app_files(paths, backup.path)
     if busy():
         raise abort("rekordbox started during the backup; nothing was written")
     foreign_digest = other_tables_digest(paths.library_dir, key)
@@ -261,3 +262,56 @@ def verify_sync(paths: Paths, key: ResolvedKey, graph: Graph, snap, opts: SyncOp
         raise SyncError("foreign My Tag rows changed")
     if other_tables_digest(paths.library_dir, key) != foreign_digest:
         raise SyncError("tables outside My Tag changed")
+
+
+# --- restore (R-SAFE-6, design §6 "Restore") -----------------------------------
+
+APP_FILES = ("genres.yaml", "snapshot.json")
+
+
+def _app_file(paths: Paths, name: str) -> Path:
+    return paths.graph_file if name == "genres.yaml" else paths.snapshot_file
+
+
+def _stash_app_files(paths: Paths, dest: Path) -> None:
+    """Keep the pre-sync graph and snapshot with the database backup, so a
+    restore puts all three back together."""
+    import shutil
+
+    for name in APP_FILES:
+        src = _app_file(paths, name)
+        if src.is_file():
+            shutil.copy2(src, dest / name)
+
+
+def restore_sync_backup(paths: Paths, backup_path: Path, *,
+                        busy: Callable[[], bool] = library_busy) -> Path:
+    """Restore the database and the app files from a sync backup. Returns the
+    pre-restore folder, which holds everything that was replaced."""
+    import os
+    import shutil
+
+    if busy():
+        raise SyncAborted("rekordbox is running; quit it before restoring")
+    if not (backup_path / bk.MANIFEST).is_file():
+        raise SyncAborted(f"backup {backup_path.name} not found (pruned?)")
+    if not bk.is_inside(backup_path, paths.backups_dir):
+        raise SyncAborted("backup is not in this app's backups folder")
+    key = resolve_library_key(paths.library_dir)
+    info = bk.load_backup(backup_path)
+    pre = bk.restore_backup(info, paths.library_dir, paths.backups_dir, key, busy=busy)
+    for name in APP_FILES:
+        cur = _app_file(paths, name)
+        if cur.is_file():
+            shutil.copy2(cur, pre.path / name)
+        saved = backup_path / name
+        if saved.is_file():
+            cur.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cur.with_name(f".{cur.name}.restore")
+            shutil.copy2(saved, tmp)
+            os.replace(tmp, cur)
+        elif name == "snapshot.json":
+            cur.unlink(missing_ok=True)   # backup predates the first sync
+    append_log(paths.sync_log, {"ts": datetime.now(timezone.utc).isoformat(), "result": "RESTORED",
+                                "backup": str(backup_path), "pre_restore": str(pre.path)})
+    return pre.path

@@ -43,6 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
     sy.add_argument("--on-delete", action="append", default=[], metavar="NODE=reassign|remove",
                     help="resolve a deleted-genre conflict")
     sy.add_argument("--details", action="store_true", help="list every link change")
+    sv = sub.add_parser("serve", help="run the local web API (127.0.0.1 only)")
+    sv.add_argument("--port", type=int, default=None)
+    sv.add_argument("--host", default="127.0.0.1")
     return parser
 
 
@@ -289,6 +292,15 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_probe(args)
     if args.command == "compat":
         return cmd_compat(args)
+    if args.command == "serve":
+        from .server import DEFAULT_PORT, NotLoopback, run
+
+        try:
+            run(args.host, args.port or DEFAULT_PORT)
+        except NotLoopback as exc:
+            print(f"refused: {exc}")
+            return 2
+        return 0
     if args.command == "import":
         return cmd_import(args)
     if args.command == "sync":
