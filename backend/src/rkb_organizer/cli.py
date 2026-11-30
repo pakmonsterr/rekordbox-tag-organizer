@@ -32,7 +32,117 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--yes", action="store_true")
     dp = sub.add_parser("plan-draft", help="read-only: propose a taxonomy from 'Genre' and print the first sync plan")
     dp.add_argument("--db", type=Path, help="a library COPY to read instead of the live library (via temp copy)")
+    im = sub.add_parser("import", help="propose a taxonomy from the 'Genre' group and save genres.yaml")
+    im.add_argument("--yes", action="store_true", help="actually save (otherwise just show)")
+    sy = sub.add_parser("sync", help="preview (default) or commit a sync")
+    sy.add_argument("--commit", action="store_true", help="write to the library after previewing")
+    sy.add_argument("--yes", action="store_true", help="required with --commit")
+    sy.add_argument("--delete-source-group", action="store_true", help="delete the emptied 'Genre' group (R-IMP-5)")
+    sy.add_argument("--name", action="append", default=[], metavar="NODE=app|rekordbox",
+                    help="resolve a rename conflict")
+    sy.add_argument("--on-delete", action="append", default=[], metavar="NODE=reassign|remove",
+                    help="resolve a deleted-genre conflict")
+    sy.add_argument("--details", action="store_true", help="list every link change")
     return parser
+
+
+def _pairs(items: list[str], allowed: set[str]) -> dict[str, str]:
+    out = {}
+    for item in items:
+        k, _, v = item.partition("=")
+        if v not in allowed:
+            raise SystemExit(f"bad value {item!r}; expected NODE={'|'.join(sorted(allowed))}")
+        out[k] = v
+    return out
+
+
+def cmd_import(args) -> int:
+    from . import sync
+    from .config import load_paths
+
+    paths = load_paths()
+    graph, src = sync.propose_import(paths)
+    if src is None:
+        print("no 'Genre' group found")
+        return 1
+    for root in ("edm", "non-edm"):
+        kids = sorted(graph.nodes[k].name for k in graph.children(root))
+        print(f"{graph.nodes[root].name}: {', '.join(kids)}")
+    if not args.yes:
+        print(f"\ndry run: would save {paths.graph_file}. Re-run with --yes.")
+        return 0
+    try:
+        print(f"saved {sync.save_import(paths, graph)}")
+    except sync.SyncAborted as exc:
+        print(f"refused: {exc}")
+        return 2
+    return 0
+
+
+def print_preview(pv, details: bool = False) -> None:
+    plan, graph, state = pv.plan, pv.graph, pv.state
+    name = lambda k: graph.nodes[k].name if k in graph.nodes else k  # noqa: E731
+    title = lambda t: (state.tracks[t].title if t in state.tracks else t) or t  # noqa: E731
+    print("Plan:")
+    for k, v in plan.summary().items():
+        print(f"  {k:<16} {v}")
+    for op in plan.create_groups:
+        print(f"  + group {op.name}")
+    for op in plan.create_tags:
+        print(f"  + tag {op.name} (L{op.level})")
+    for op in plan.renames:
+        print(f"  ~ rename '{op.old}' -> '{op.new}'")
+    for op in plan.moves:
+        print(f"  > move {name(op.node)} to L{op.level}")
+    for op in plan.delete_tags:
+        print(f"  - tag {op.name}")
+    for op in plan.delete_groups:
+        print(f"  - group {op.name}")
+    if details:
+        for op in plan.link_adds:
+            print(f"  + {title(op.track)}: {name(op.node)}")
+        for op in plan.link_removes:
+            print(f"  - {title(op.track)}: {name(op.node)}")
+    if plan.offer_delete_group and not plan.delete_groups:
+        print(f"  offer: delete emptied group '{plan.offer_delete_group.name}' (--delete-source-group)")
+    for r in plan.implied_readds:
+        print(f"  note: {title(r.track)}: {name(r.node)} will be re-added (implied by "
+              f"{', '.join(name(x) for x in r.implied_by)})")
+    for u in plan.unknown_tags:
+        print(f"  unknown genre: '{u.name}' in L{u.level} ({u.tracks} tracks), left alone")
+    for c in plan.conflicts:
+        print(f"  CONFLICT: {c}")
+    for w in plan.warnings:
+        print(f"  warning: {w}")
+    print(f"compat: {'WRITABLE' if pv.compat.writable else 'READ-ONLY'} ({pv.compat.reason})")
+    print(f"rekordbox: {'RUNNING' if pv.busy else 'not running'}")
+    print(f"token: {pv.token}")
+
+
+def cmd_sync(args) -> int:
+    from . import sync
+    from .config import load_paths
+
+    paths = load_paths()
+    opts = sync.SyncOptions(
+        name_choices=_pairs(args.name, {"app", "rekordbox"}),
+        delete_choices=_pairs(args.on_delete, {"reassign", "remove"}),
+        delete_source_group=args.delete_source_group,
+    )
+    try:
+        pv = sync.preview(paths, opts)
+        print_preview(pv, args.details)
+        if not args.commit:
+            return 0
+        if not args.yes:
+            print("\ndry run: add --yes to write.")
+            return 0
+        res = sync.commit(paths, pv.token, opts)
+    except sync.SyncError as exc:
+        print(f"\n{type(exc).__name__}: {exc}")
+        return 2
+    print(f"\n{res.result}" + (f"; backup {res.backup}" if res.backup else ""))
+    return 0
 
 
 def cmd_plan_draft(args) -> int:
@@ -179,6 +289,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_probe(args)
     if args.command == "compat":
         return cmd_compat(args)
+    if args.command == "import":
+        return cmd_import(args)
+    if args.command == "sync":
+        return cmd_sync(args)
     if args.command == "plan-draft":
         return cmd_plan_draft(args)
     return 0

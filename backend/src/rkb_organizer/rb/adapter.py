@@ -94,6 +94,30 @@ def temp_copy(library_dir: Path) -> Iterator[Path]:
         yield tmp_path / "master.db"
 
 
+MYTAG_TABLES = ("djmdMyTag", "djmdSongMyTag", "agentRegistry")
+
+
+def other_tables_digest(library_dir: Path, key: ResolvedKey) -> str:
+    """SHA-256 over every table we never write (all but My Tag + agentRegistry),
+    read from a temp copy. Used to prove a sync left foreign data alone (R-SAFE-5)."""
+    import hashlib
+
+    h = hashlib.sha256()
+    with temp_copy(library_dir) as db:
+        conn = connect(db, key, read_only=True)
+        try:
+            names = [n for (n,) in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+                if n not in MYTAG_TABLES]
+            for n in names:
+                h.update(n.encode())
+                for r in sorted(repr(row) for row in conn.execute(f"SELECT * FROM `{n}`")):
+                    h.update(r.encode())
+        finally:
+            conn.close()
+    return h.hexdigest()
+
+
 def read_live_state(library_dir: Path, key: ResolvedKey) -> LibraryState:
     """Read the live library safely (via a temp copy). Works while rekordbox runs."""
     with temp_copy(library_dir) as copy:

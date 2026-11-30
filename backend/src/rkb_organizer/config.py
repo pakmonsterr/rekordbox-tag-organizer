@@ -16,6 +16,19 @@ PIONEER_DIR = Path.home() / "Library" / "Pioneer"
 class Paths:
     library_dir: Path
     data_dir: Path
+    graph_override: Path | None = None
+
+    @property
+    def graph_file(self) -> Path:
+        return self.graph_override or self.data_dir / "genres.yaml"
+
+    @property
+    def snapshot_file(self) -> Path:
+        return self.data_dir / "snapshot.json"
+
+    @property
+    def sync_log(self) -> Path:
+        return self.data_dir / "sync-log.jsonl"
 
     @property
     def backups_dir(self) -> Path:
@@ -35,7 +48,8 @@ def load_paths() -> Paths:
     data = Path(os.environ.get("RKB_DATA_DIR", DEFAULT_DATA_DIR)).expanduser()
     if is_inside(data, PIONEER_DIR):
         raise ValueError(f"data dir must not be inside {PIONEER_DIR}")
-    return Paths(lib, data)
+    graph = os.environ.get("RKB_GRAPH_FILE")
+    return Paths(lib, data, Path(graph).expanduser() if graph else None)
 
 
 def is_inside(path: Path, parent: Path) -> bool:

@@ -106,6 +106,11 @@ Goal: prove that rows we write show up in rekordbox 6 and 7 and survive a relaun
 ---
 
 ## P4 — Import + sync orchestration (backend complete, no UI)
+- [x] P4.1 — 2026-11-30: `domain/importer.py` + `sync.propose_import/save_import`. AC test: 28 nodes, 7 under non-EDM with the prefix removed, `[archived]`/`[fx]` never in a plan.
+- [x] P4.2 — 2026-11-30: `sync.py` preview/commit following design §6. The plan token catches changes made after the preview. Verify re-plans (it must be a no-op) and hashes foreign My Tag rows plus every other table (`adapter.other_tables_digest`, 0.2 s). Any failure after the backup restores automatically. Order on success: graph, then snapshot, then log, then prune. Tests cover: happy path, second sync after an edit, plan changed → abort, injected verify failure → byte-exact restore, exception mid-transaction → rollback, rekordbox running → refuse, read-only → refuse, conflict → refuse until resolved.
+- [x] P4.3 — 2026-11-30: `rkb import [--yes]`, `rkb sync [--commit --yes] [--delete-source-group] [--name N=app|rekordbox] [--on-delete N=reassign|remove] [--details]`. A test checks the preview summary against the planner. A live preview from a scratch data dir matched `plan-draft`. 119 tests pass.
+- [ ] Gate P4 — owner's choice: a first real sync via the CLI now, or wait for the UI (default).
+
 - [ ] **P4.1 Import logic** (R-IMP-1..4, 1a): pre-select the Genre tags except `[archived]` and `[fx]`; propose `EDM` / `non-EDM` roots, strip the `nEDM - ` prefix; keep IDs.
   **[AUTO]** On the fixture: 28 nodes proposed; 7 under non-EDM with prefixes removed; `[archived]` and `[fx]` absent and their links untouched in the resulting plan.
 - [ ] **P4.2 Commit orchestration** (design §6, R-SYNC-1,2,7, R-SAFE-1..5): process check → compat → re-plan and compare → backup → transaction → verify → auto-restore on failure → snapshot + log.
