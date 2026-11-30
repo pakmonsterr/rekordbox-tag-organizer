@@ -384,7 +384,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             <ViewportPortal>
               {lay.bands.map((b) => (
                 <div key={b.level} data-testid={`band-${b.level}`}
-                  className={`band tint-${b.level % 5} ${dropLevel === b.level ? (dropProblem ? "drop-bad" : "drop-ok") : ""}`}
+                  className={`band tint-${b.level % 7} ${dropLevel === b.level ? (dropProblem ? "drop-bad" : "drop-ok") : ""}`}
                   style={{ transform: `translate(-80px, ${b.y}px)`, width: lay.width + 160, height: b.h }}>
                   <span className="band-label">L{b.level} · {doc.group_prefix}{b.level}</span>
                 </div>
