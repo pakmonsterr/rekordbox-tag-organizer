@@ -13,7 +13,7 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type GNode, type GraphDoc } from "../api";
 import { edgeProblem, levelProblem, normName, problems as localProblems, slugify } from "../graphlogic";
 import { layout, levelAt, NEW_BAND_H, NODE_H, type Layout } from "../layout";
@@ -103,6 +103,13 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const [deleting, setDeleting] = useState<GNode | null>(null);
   const [saving, setSaving] = useState(false);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [selEdge, setSelEdge] = useState<string | null>(null);
+  // which end of a line (cable) is being dragged: the parent end or the child end
+  type Rewire = { parent: string; child: string; moving: "parent" | "child" };
+  const [rewire, setRewireState] = useState<Rewire | null>(null);
+  // React Flow keeps the handlers from drag start, so the end handler reads a ref, not state
+  const rewireRef = useRef<Rewire | null>(null);
+  const setRewire = (r: Rewire | null) => { rewireRef.current = r; setRewireState(r); };
   const flow = useReactFlow();
 
   const load = useCallback(async () => {
@@ -155,7 +162,16 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     ? levelProblem(byKey, drag.id, dropLevel) : null;
   const lastBand = lay.bands[lay.bands.length - 1];
   const rfEdges: Edge[] = draft.flatMap((n) =>
-    n.parents.map((p) => ({ id: `${p}->${n.key}`, source: p, target: n.key, selectable: false })),
+    n.parents.map((p) => {
+      const id = `${p}->${n.key}`;
+      const sel = id === selEdge;
+      // Many cables can share one jack (all of EDM's children leave its out port), so an
+      // unselected line's ends are only grabbable where that's unambiguous: the child end,
+      // when it's the child's only parent. Clicking a line makes both of its ends grabbable.
+      const reconnectable: boolean | "target" = sel ? true : n.parents.length === 1 ? "target" : false;
+      return { id, source: p, target: n.key, selected: sel, reconnectable, zIndex: sel ? 1000 : 0,
+        className: sel ? "edge-sel" : undefined, interactionWidth: 18 };
+    }),
   );
 
   const update = (key: string, patch: Partial<GNode>) =>
@@ -171,6 +187,79 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     update(child, { parents: [...byKey.get(child)!.parents, parent] });
   };
   const onConnect = (c: Connection) => c.source && c.target && connect(c.source, c.target);
+
+  // --- cable-style rewiring ---------------------------------------------------
+  const unlink = (parent: string, child: string) => {
+    const c = byKey.get(child);
+    if (!c) return;
+    setErrors([]);
+    update(child, { parents: c.parents.filter((p) => p !== parent) });
+  };
+  /** Replace link oldP→oldC with newP→newC, validated as if the old link were already gone. */
+  const relink = (oldP: string, oldC: string, newP: string, newC: string) => {
+    if (oldP === newP && oldC === newC) return;
+    const without = new Map(byKey);
+    const oc = byKey.get(oldC)!;
+    without.set(oldC, { ...oc, parents: oc.parents.filter((p) => p !== oldP) });
+    const why = edgeProblem(without, newP, newC);
+    if (why) {
+      setErrors([why]);
+      return;
+    }
+    setErrors([]);
+    setDraft((d) => d.map((n) => {
+      let parents = n.parents;
+      if (n.key === oldC) parents = parents.filter((p) => p !== oldP);
+      if (n.key === newC) parents = [...parents, newP];
+      return parents === n.parents ? n : { ...n, parents };
+    }));
+  };
+  const nodeAt = (x: number, y: number): string | null => {
+    for (const el of document.elementsFromPoint(x, y)) {
+      const n = (el as HTMLElement).closest?.(".react-flow__node") as HTMLElement | null;
+      if (n?.dataset.id) return n.dataset.id;
+    }
+    return null;
+  };
+  const point = (e: MouseEvent | TouchEvent) =>
+    "changedTouches" in e ? { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY } : { x: e.clientX, y: e.clientY };
+  const onReconnectStart = (e: React.MouseEvent, edge: Edge) => {
+    // whichever end the pointer grabbed is the one that moves (the other stays plugged in)
+    const port = (key: string, cls: string) =>
+      document.querySelector(`[data-testid="node-${key}"] .port.${cls}`)?.getBoundingClientRect();
+    const dist = (r?: DOMRect) => (r ? Math.hypot(r.x + r.width / 2 - e.clientX, r.y + r.height / 2 - e.clientY) : Infinity);
+    const moving = dist(port(edge.target, "in")) <= dist(port(edge.source, "out")) ? "child" : "parent";
+    setRewire({ parent: edge.source, child: edge.target, moving });
+    setSelEdge(null);
+  };
+  const onReconnectEnd = (e: MouseEvent | TouchEvent) => {
+    const r = rewireRef.current;
+    setRewire(null);
+    if (!r) return;
+    const { x, y } = point(e);
+    const onto = nodeAt(x, y);
+    const fixed = r.moving === "child" ? r.parent : r.child;
+    const from = r.moving === "child" ? r.child : r.parent;
+    if (!onto) return unlink(r.parent, r.child);           // dropped on empty canvas: unplug
+    if (onto === from) return;                               // dropped back where it was
+    if (onto === fixed) return setErrors(["A genre can't be linked to itself."]);
+    if (r.moving === "child") relink(r.parent, r.child, r.parent, onto); // parent now feeds `onto`
+    else relink(r.parent, r.child, onto, r.child);                       // `onto` becomes the parent
+  };
+  // Delete / Backspace removes the selected line
+  useEffect(() => {
+    if (!selEdge) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, select, textarea")) return;
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      e.preventDefault();
+      const [parent, child] = selEdge.split("->");
+      unlink(parent, child);
+      setSelEdge(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const setLevel = (key: string, level: number) => {
     const n = byKey.get(key);
@@ -273,7 +362,14 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             nodeTypes={nodeTypes}
             onConnect={onConnect}
             onNodeClick={(_, n) => setSel(n.id)}
-            onPaneClick={() => setSel(null)}
+            onPaneClick={() => { setSel(null); setSelEdge(null); }}
+            onEdgeClick={(_, e) => { setSelEdge(e.id); setSel(null); }}
+            edgesReconnectable
+            reconnectRadius={14}
+            onReconnect={() => undefined}
+            onReconnectStart={onReconnectStart}
+            onReconnectEnd={onReconnectEnd}
+            deleteKeyCode={null}
             onNodeDragStart={(_, n) => setDrag({ id: n.id, ...n.position })}
             onNodeDrag={(_, n) => setDrag({ id: n.id, ...n.position })}
             onNodeDragStop={(_, n) => onDragStop(n.id, n.position.y)}
@@ -305,6 +401,20 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             <Controls showInteractive={false} />
           </ReactFlow>
           {drag && dropProblem && <div className="drag-tip bad" role="status">{dropProblem}</div>}
+          {rewire && (
+            <div className="drag-tip ok" role="status">
+              {rewire.moving === "child"
+                ? `Drop on a genre to make it a child of ${byKey.get(rewire.parent)?.name}, or on empty space to unplug`
+                : `Drop on a genre to make it the parent of ${byKey.get(rewire.child)?.name}, or on empty space to unplug`}
+            </div>
+          )}
+          {selEdge && !rewire && (
+            <div className="drag-tip ok" role="status" data-testid="edge-tip">
+              {byKey.get(selEdge.split("->")[0])?.name} → {byKey.get(selEdge.split("->")[1])?.name}
+              {" · "}press Delete to unlink
+              <button className="small" onClick={() => { const [a, b] = selEdge.split("->"); unlink(a, b); setSelEdge(null); }}>Unlink</button>
+            </div>
+          )}
           {drag && !dropProblem && dropLevel !== byKey.get(drag.id)?.level && (
             <div className="drag-tip ok" role="status">Move to L{dropLevel}</div>
           )}
@@ -323,6 +433,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
               <p>Click a genre to edit it.</p>
               <p>Drag a genre into another band to change its level.</p>
               <p>Drag from a genre's <b>out</b> port (bottom) to another genre's <b>in</b> port (top) to make the second one its child.</p>
+              <p>Lines work like cables: drag a line's end off a genre's <b>in</b> port and drop it on another genre to re-plug it, or on empty space to unplug. Click a line first to grab its other end too, or press Delete to remove it.</p>
               <p>{draft.length} genres · {lay.bands.length} levels</p>
             </div>
           )}

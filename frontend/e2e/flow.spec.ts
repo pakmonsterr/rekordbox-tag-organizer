@@ -117,6 +117,78 @@ test.describe.serial("main path", () => {
     await expect(page.getByTestId("node-groove")).toHaveCSS("border-radius", "18px");
   });
 
+  test("cables: unplug, re-plug either end, select + Delete", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("node-edm")).toBeVisible();
+    const fit = async () => { await page.getByRole("button", { name: "Fit View" }).click(); await page.waitForTimeout(500); };
+    const end = (edge: string, which: "source" | "target") =>
+      page.locator(`[data-testid="rf__edge-${edge}"] .react-flow__edgeupdater-${which}`);
+    const parentsOf = async (key: string) => {
+      await fit();
+      await page.getByTestId(`node-${key}`).click();
+      return (await page.locator(".chip").allTextContents()).map((c) => c.replace("×", "").trim());
+    };
+    /** Click a line at a point on its curve where nothing else (node or other line) is on top. */
+    const clickLine = async (edge: string) => {
+      const pt = await page.locator(`[data-testid="rf__edge-${edge}"] .react-flow__edge-path`).evaluate((el, id) => {
+        const p = el as SVGPathElement;
+        const m = p.getScreenCTM()!, len = p.getTotalLength();
+        for (let i = 1; i < 40; i++) {
+          const at = p.getPointAtLength((len * i) / 40);
+          const x = at.x * m.a + at.y * m.c + m.e, y = at.x * m.b + at.y * m.d + m.f;
+          const top = document.elementFromPoint(x, y)?.closest("[data-testid]")?.getAttribute("data-testid");
+          if (top === `rf__edge-${id}`) return { x, y };
+        }
+        return null;
+      }, edge);
+      if (!pt) throw new Error(`no clickable point on ${edge}`);
+      await page.mouse.click(pt.x, pt.y);
+    };
+    const dropOnEmpty = async (from: Locator) => {
+      const a = (await from.boundingBox())!, band = (await page.getByTestId("band-0").boundingBox())!;
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(a.x + a.width / 2 + 20, band.y - 40, { steps: 15 });
+      await page.mouse.up();
+    };
+
+    // 1. orphan ukg: pull the cable off its in port, drop on empty canvas
+    await fit();
+    await dropOnEmpty(end("edm->ukg", "target"));
+    expect(await parentsOf("ukg")).toEqual([]);
+    await expect(page.getByTestId("node-panel")).toContainText("none (top of its tree)");
+
+    // 2. move the child end: EDM's cable from big room re-plugged into ukg → EDM is ukg's parent
+    await fit();
+    await drag(page, end("edm->big-room", "target"), page.getByTestId("node-ukg"));
+    expect(await parentsOf("ukg")).toEqual(["EDM"]);
+    expect(await parentsOf("big-room")).toEqual([]);
+
+    // 3. move the parent end (select the line first): trance's cable moves from EDM to non-EDM
+    await fit();
+    await clickLine("edm->trance");
+    await expect(page.getByTestId("edge-tip")).toContainText("EDM → trance");
+    await drag(page, end("edm->trance", "source"), page.getByTestId("node-non-edm"));
+    expect(await parentsOf("trance")).toEqual(["non-EDM"]);
+
+    // 4. invalid re-plug is refused: moving EDM's cable from ukg onto non-EDM (both L0) breaks the level rule
+    await fit();
+    await drag(page, end("edm->ukg", "target"), page.getByTestId("node-non-edm"));
+    await expect(page.getByTestId("graph-errors")).toContainText("level rule");
+    expect(await parentsOf("ukg")).toEqual(["EDM"]);
+
+    // 5. click a line + Delete
+    await fit();
+    await clickLine("non-edm->trance");
+    await page.keyboard.press("Delete");
+    expect(await parentsOf("trance")).toEqual([]);
+
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Saved genres.yaml")).toBeVisible();
+    expect(yaml()).toMatch(/ukg:\n\s+name: ukg\n\s+level: 1\n\s+parents: \[edm\]/);
+    expect(yaml()).toMatch(/trance:\n\s+name: trance\n\s+level: 1\n\s+parents: \[\]/);
+  });
+
   test("P6.4 preview and commit to the copy", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: "Sync", exact: true }).click();

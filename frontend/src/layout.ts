@@ -7,7 +7,7 @@ import type { GNode } from "./api";
 export const NODE_W = 180;
 export const NODE_H = 58;
 const GAP_X = 24;
-const ROW_H = NODE_H + 26;
+const ROW_H = NODE_H + 44;
 const BAND_PAD = 30; // room for the band label
 export const PER_ROW = 8;
 
@@ -48,7 +48,10 @@ export async function layout(nodes: GNode[]): Promise<Layout> {
     nodes.filter((n) => n.level === l).sort((a, b) => (elkX.get(a.key)! - elkX.get(b.key)!) || a.name.localeCompare(b.name)),
   );
   const cols = Math.max(1, ...perLevel.map((l) => Math.min(PER_ROW, l.length)));
-  const width = cols * (NODE_W + GAP_X) - GAP_X;
+  const multiRow = perLevel.some((l) => l.length > PER_ROW);
+  const HALF = (NODE_W + GAP_X) / 2;
+  // odd rows inside a band are shifted half a column, so no in-port sits right under the out-port above it
+  const width = cols * (NODE_W + GAP_X) - GAP_X + (multiRow ? HALF : 0);
 
   const pos = new Map<string, { x: number; y: number }>();
   const bands: Band[] = [];
@@ -61,7 +64,8 @@ export async function layout(nodes: GNode[]): Promise<Layout> {
       const inRow = Math.min(PER_ROW, list.length - row * PER_ROW);
       const rowW = inRow * (NODE_W + GAP_X) - GAP_X;
       const col = i % PER_ROW;
-      pos.set(n.key, { x: (width - rowW) / 2 + col * (NODE_W + GAP_X), y: y + BAND_PAD + row * ROW_H });
+      const stagger = rows > 1 ? (row % 2 ? HALF : -HALF) / 2 : 0;
+      pos.set(n.key, { x: (width - rowW) / 2 + stagger + col * (NODE_W + GAP_X), y: y + BAND_PAD + row * ROW_H });
     });
     bands.push({ level, y, h });
     y += h;

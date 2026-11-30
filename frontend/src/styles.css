@@ -161,3 +161,8 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .pill.failed { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
 .pill.restored { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
 .stopped { padding: 40px; }
+
+.react-flow__edge.edge-sel .react-flow__edge-path, .react-flow__edge.selected .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.5; }
+.react-flow__edge:hover .react-flow__edge-path { stroke: var(--ink); }
+.react-flow__edgeupdater { cursor: grab; }
+.drag-tip[data-testid="edge-tip"] { pointer-events: auto; }
