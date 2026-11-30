@@ -18,6 +18,14 @@ For example vibe/energy, location/venue type, era, or instrumentation, each with
 - **Sync:** batched inserts, and the preview paginated or summarized per genre instead of per track.
 - **v1 hooks:** keep `compute_plan` linear in tracks × closure size; no per-track database round-trips in the adapter.
 
+## Visual theme: analog synth (owner request, 2026-11-30)
+
+- **Deferred on purpose: functionality comes first.** Don't start this until v1 works end to end (after P7).
+- The genre graph should look like a rack of analog synth modules. Each genre node is a module, with its in/out ports drawn as patch jacks.
+- Parent → child connections should look like **patch cables** running between modules, not plain lines. For example: sagging bezier cables with cable colors, maybe in the node's color.
+- Build hooks that already exist: nodes have in (top) and out (bottom) ports, per-genre `color` in `genres.yaml`, a custom React Flow node type (`GenreBox`), and edges that can get a custom edge type.
+- Open questions for later: how far to take skeuomorphism (knobs, panel screws, wood end-cheeks?), whether level bands become rack rows, and keeping it readable at 100 genres.
+
 ## Other ideas noted so far
 - Playlist and folder generation from the DAG (deferred from v1).
 - Intelligent playlists generated per genre (filter by My Tag).
