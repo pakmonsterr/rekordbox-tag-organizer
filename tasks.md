@@ -26,6 +26,13 @@ Phased, with a check at every step. Executed by Claude (coding agent) with the o
 ## P1 — Project skeleton & database access (read-only)
 Goal: Python can open a copy of the library and read My Tags through our own adapter.
 
+- [x] P1.1 — 2026-11-29: uv 0.13.10, git repo, deps pinned exactly (pyrekordbox 0.5.0, sqlcipher3 0.6.5 with prebuilt arm64 wheels); imports OK.
+- [x] P1.2 — 2026-11-29: `scripts/snapshot_db.sh` works; live hash unchanged; refuses Pioneer destinations (a bug that created an empty dir *before* refusing was found and fixed; the stray empty dir was removed).
+- [x] P1.3 — 2026-11-29: `rb/key.py`; 9 tests pass; universal key = pyrekordbox's built-in key (hash-verified against the relocator's).
+- [x] P1.4 — 2026-11-29: **raw sqlcipher3** chosen (pyrekordbox checkpoints the WAL on close, hard-deletes, rewrites masterPlaylists6.xml). All reads go through a temp copy. See research §2.
+- [x] P1.5 — 2026-11-29: `rb/adapter.py`; counts match (4 groups, 30 Genre tags, 44 live tags, 185 links, 158 tagged tracks, 967 tracks); reading leaves source files byte-identical.
+- [ ] P1.6 — 2026-11-29: automated part done (21 tests pass; live check finds 9 rekordbox-6 processes incl. updater and installer). **Waiting on the human check.**
+
 - [ ] **P1.1 Toolchain + repo.** `brew install uv`; `git init`; `.gitignore` (fixtures/live-copy, `*.db*`, `.venv`, `node_modules`, data dir); `uv init backend` (Python 3.11); pin deps exactly: pyrekordbox, sqlcipher3 (or sqlcipher3-binary), fastapi, uvicorn, ruamel.yaml, psutil, pytest, hypothesis.
   **[AUTO]** `uv run python -c "import pyrekordbox, sqlcipher3, fastapi"` succeeds; `git status` is clean after the first commit.
 - [ ] **P1.2 Fixture snapshot script.** `scripts/snapshot_db.sh`: copies the library files into `fixtures/live-copy/` with a timestamp, and refuses any destination inside `~/Library/Pioneer`.
