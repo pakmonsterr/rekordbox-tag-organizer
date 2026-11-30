@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from . import __version__
 
@@ -29,7 +30,72 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--yes", action="store_true")
     r = psub.add_parser("restore", help="restore the backup taken before 'probe write'")
     r.add_argument("--yes", action="store_true")
+    dp = sub.add_parser("plan-draft", help="read-only: propose a taxonomy from 'Genre' and print the first sync plan")
+    dp.add_argument("--db", type=Path, help="a library COPY to read instead of the live library (via temp copy)")
     return parser
+
+
+def cmd_plan_draft(args) -> int:
+    from .config import load_paths
+    from .domain.importer import propose_graph
+    from .domain.planner import compute_plan
+    from .domain.snapshot import TaxonomySnapshot
+    from .rb.adapter import read_live_state
+    from .rb.library import resolve_library_key
+
+    lib_dir = args.db.parent if args.db else load_paths().library_dir
+    key = resolve_library_key(lib_dir)
+    state = read_live_state(lib_dir, key)
+    graph, source = propose_graph(state)
+    if source is None:
+        print("no 'Genre' group found")
+        return 1
+    plan = compute_plan(graph, state, TaxonomySnapshot(), source_group_id=source)
+
+    print(f"library: {lib_dir}  (read-only, via a temp copy)\n")
+    print("Proposed taxonomy (R-IMP-1a):")
+    leaf_count: dict[str, int] = {}
+    closure_count: dict[str, int] = {}
+    for e in plan.tracks.values():
+        for n in e.leaves:
+            leaf_count[n] = leaf_count.get(n, 0) + 1
+        for n in e.applied:
+            closure_count[n] = closure_count.get(n, 0) + 1
+    for root in ("edm", "non-edm"):
+        r = graph.nodes[root]
+        print(f"  L0 {r.name:<26} tracks in closure: {closure_count.get(root, 0)}")
+        kids = sorted(graph.children(root), key=lambda k: graph.nodes[k].name.casefold())
+        for k in kids:
+            n = graph.nodes[k]
+            tag = state.tags[n.rb_tag_id]
+            renamed = f"  (was '{tag.name}')" if tag.name != n.name else ""
+            print(f"    L1 {n.name:<24} leaf on {leaf_count.get(k, 0):>3} tracks{renamed}")
+    excluded = [t.name for t in state.tags_in_group(source) if t.id not in plan.owned_ids]
+    print(f"  not imported (stay in 'Genre'): {', '.join(excluded) or '-'}\n")
+
+    print("First sync would do:")
+    for k, v in plan.summary().items():
+        if v:
+            print(f"  {k:<16} {v}")
+    print(f"  tracks tagged    {len(plan.tracks)} of {len(state.tracks)}")
+    if plan.offer_delete_group:
+        print("  offer: delete the emptied 'Genre' group (unticked)")
+    else:
+        print("  'Genre' group kept (it still holds non-imported tags)")
+    by_node: dict[str, int] = {}
+    for a in plan.link_adds:
+        by_node[a.node] = by_node.get(a.node, 0) + 1
+    for k, c in sorted(by_node.items()):
+        print(f"  + {graph.nodes[k].name}: added to {c} tracks")
+    for c in plan.conflicts:
+        print(f"  CONFLICT: {c}")
+    for u in plan.unknown_tags:
+        print(f"  unknown genre: {u.name}")
+    for wmsg in plan.warnings:
+        print(f"  warning: {wmsg}")
+    multi = [e for e in plan.tracks.values() if len(e.leaves) > 1]
+    print(f"\nTracks with more than one leaf genre: {len(multi)}")
+    return 0
 
 
 def cmd_compat(args) -> int:
@@ -113,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_probe(args)
     if args.command == "compat":
         return cmd_compat(args)
+    if args.command == "plan-draft":
+        return cmd_plan_draft(args)
     return 0
 
 

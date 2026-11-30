@@ -96,6 +96,8 @@ nodes:
 
 `applied` = the managed tags the app left on the track after the last sync. `leaves` = the owner's intent.
 
+As built (P3.4): the file is keyed per taxonomy (`taxonomies.genre`). Each taxonomy also stores `nodes: {key: {rb_tag_id, name, parents}}` as of the last sync, which is used to detect rekordbox renames (OQ-07) and deleted nodes (OQ-05). Each track entry stores `path` for the OQ-06 fallback.
+
 ### 3.3 Ownership
 
 A My Tag row is **managed** if and only if either:

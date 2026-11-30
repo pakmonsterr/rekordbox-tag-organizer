@@ -82,6 +82,14 @@ Goal: prove that rows we write show up in rekordbox 6 and 7 and survive a relaun
 ---
 
 ## P3 — Domain core (pure logic, no database)
+- [x] P3.1 — 2026-11-30: `domain/graph.py`. Ancestors, closure, minimal. Cycle errors name the path, the level rule lists the offending edges, names are unique, mutations validate before applying. Hypothesis tests on random layered DAGs.
+- [x] P3.2 — 2026-11-30: `domain/graph_io.py`. ruamel round-trip; an untouched save is byte-identical and an edit changes only the edited lines (comments kept). Errors carry line numbers. Saves are atomic.
+- [x] P3.3 — 2026-11-30: `domain/planner.py` + `domain/apply.py`. All requirement scenarios pass. Snapshot `nodes` added (design §3.2) so the planner can tell app renames from rekordbox renames (OQ-07) and handle deleted nodes (OQ-05, conflict until the owner picks). OQ-06 path fallback. Tags are ordered alphabetically per level (OQ-13). Properties: idempotent, foreign IDs never in a plan, `desired` closed, leaves are an antichain.
+- [x] P3.4 — 2026-11-30: `domain/snapshot.py`. Keyed per taxonomy. A simulated crash before the rename leaves the old file intact. The sync log is JSONL with fsync and skips a torn line.
+- [x] P3.5 — 2026-11-30: `rb/fake.py`. The same contract suite passes on the fake and on the real adapter (fixture copy), including the same plan applied on both. 107 tests pass.
+- [x] P4.1 (pulled forward for the gate) — `domain/importer.py` + read-only `rkb plan-draft`.
+- [ ] Gate P3 — waiting on the owner to review the `rkb plan-draft` output.
+
 - [ ] **P3.1 Graph model + validation** (R-GRAPH-2..4): nodes, edges, `ancestors`, `closure`, `minimal`; cycle error names the path; level rule; unique names.
   **[AUTO]** Unit tests + Hypothesis: random DAGs → `closure` is closed under ancestors; edges that create cycles are always rejected.
 - [ ] **P3.2 YAML IO** (R-GRAPH-1, design §3.1) with `managed_groups` and per-file `group_prefix` (future.md hook).
