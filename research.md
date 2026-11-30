@@ -14,10 +14,14 @@ Confidence: **HIGH** = observed on this machine or well established; **MED** = f
 
 - **MED:** [pyrekordbox](https://github.com/dylanljones/pyrekordbox) (Python, MIT) opens `master.db` through `sqlcipher3` and exposes SQLAlchemy ORM models, including `DjmdMyTag` and `DjmdSongMyTag`, with write support behind a session and commit. Its docs warn that writes are at your own risk and that rekordbox should be closed.
 - **MED:** from around rekordbox 6.6.5, the key can no longer be pulled from the app binary. pyrekordbox's answer is a key download/cache step. **Superseded by §2a:** we embed the known constant instead, so nothing is downloaded.
-- pyrekordbox accepts an explicit key when opening the database, so we pass ours rather than relying on its discovery. Confirm the exact argument in P1.4.
-- **MED:** pyrekordbox supports rekordbox 7. Check that the pinned version works against 7.2.x (P1.4).
+- **HIGH (P1.3, pyrekordbox 0.5.0):** the universal key is shipped inside pyrekordbox, obfuscated (`masterdb.database.BLOB` + `utils.deobfuscate`), and decoded locally with no download. Verified identical to the relocator's key (compared by hash). It accepts an explicit key via `MasterDatabase(path=…, key=…)`. ⚠️ It logs the key at DEBUG level, so our code caps the `pyrekordbox` logger at INFO.
+- **HIGH (P1.4):** pyrekordbox 0.5.0 opens this library (rekordbox 6.8.8/7.2.14 schema) and reads all 56 My Tag rows correctly.
+- **HIGH (P1.4): even a "read-only" pyrekordbox session changes the database files.** After `close()`, SQLite checkpointed the WAL into `master.db` and removed `-wal`/`-shm` in the copy's folder. Opening the live library like that while rekordbox runs would be dangerous.
+- **HIGH (P1.4): pyrekordbox's write side doesn't fit our safety model:** `delete()` is a hard `session.delete` (rekordbox soft-deletes); `commit()` also rewrites `masterPlaylists6.xml` in the library folder; the constructor scans rekordbox config and install dirs.
+- **DECISION (P1.4, 2026-11-29): raw `sqlcipher3` + our own SQL** for the 3 My Tag tables (+ `djmdContent` reads and the `localUpdateCount` registry row). pyrekordbox stays as the key source and as a reference for the USN pattern (`registry.autoincrement_local_update_count`: +1 per changed row, stamped into `rb_local_usn`). Its ID generator uses random IDs ≥ 100, 28-bit by default, but the existing tag IDs here are full 32-bit, so we generate random uint32 IDs ≥ 100 not already in use.
+- **DECISION: all reads go through a temporary copy** of `master.db` + `-wal`/`-shm` (`adapter.read_live_state`). The live files are opened only for writing (P2), with rekordbox closed. Opening the copy with `mode=ro` was tested and leaves its files byte-identical.
 - **MED:** rekordbox rows carry sync-bookkeeping columns (`rb_local_usn`, `usn`, `created_at`, `updated_at`, and on some tables `rb_data_status`, `rb_local_data_status`, `rb_local_deleted`). The `agentRegistry` table holds a global local USN counter. pyrekordbox has helpers that bump these on write. **Unknown:** whether rekordbox *needs* the USN bumped to notice changes on next launch, or just re-reads the tables. Test in P2.4 (with the owner).
-- **LOW:** sqlcipher3 wheels for Apple Silicon. Installing may need `brew install sqlcipher` plus a build. Confirm in P1.1.
+- **HIGH (P1.1):** `sqlcipher3==0.6.5` installs with prebuilt Apple Silicon wheels (`sqlcipher3-wheels`). No build needed.
 
 ## 2a. Prior art: djpitnick/rekordbox-relocator (reviewed 2026-11-29)
 

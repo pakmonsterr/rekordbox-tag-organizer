@@ -13,7 +13,8 @@ These rules override convenience. If a task seems to need breaking one, stop and
 3. **Never delete, move, rename or "clean up"** any file in `~/Library/Pioneer/`. That includes the owner's existing `master.backup*.db` files, even ones named CORRUPT or BAD.
 4. Tasks marked **[HITL]** (human in the loop) need the owner to be present. Prepare the task, then stop and hand over with exact steps.
 5. Only modify My Tag rows the app owns (design.md §3.3). Non-genre tag groups are read-only to this app, forever.
-6. `agentRegistry` contains a rekordbox account token (`agentCredentials`). Never `SELECT *` from it, and never print, log or store its contents. Query only named `registry_id`s such as `localUpdateCount`. Database copies (which contain the token) are deleted when a task finishes.
+6. `agentRegistry` contains a rekordbox account token (`agentCredentials`). Never `SELECT *` from it, and never print, log or store its contents. Query only named `registry_id`s such as `localUpdateCount`. Database copies contain the token: ad-hoc copies (temp dirs) are deleted when a task finishes. The only lasting copies are the test fixtures in gitignored `fixtures/live-copy/` (made by `scripts/snapshot_db.sh`, chmod 600), which must never be committed or uploaded.
+7. Reads of the live library always go through `adapter.read_live_state` (a temporary copy). Never open the live `master.db` directly for reading; even a read connection can checkpoint the WAL (research §2, P1.4).
 
 ## Working practices
 
