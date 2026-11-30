@@ -13,7 +13,56 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"rkb-organizer {__version__}")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("check-processes", help="list running rekordbox processes (exit 1 if any)")
+
+    pr = sub.add_parser("probe", help="P2.4 live write round-trip (ZZ Test / ZZ Probe)")
+    psub = pr.add_subparsers(dest="probe_cmd", required=True)
+    t = psub.add_parser("tracks", help="search tracks by title")
+    t.add_argument("query")
+    w = psub.add_parser("write", help="back up, then create ZZ Test/ZZ Probe linked to TRACK_ID")
+    w.add_argument("track_id")
+    w.add_argument("--yes", action="store_true", help="actually write (otherwise dry run)")
+    psub.add_parser("verify", help="show whether the probe rows are present")
+    c = psub.add_parser("cleanup", help="back up, then soft-delete the probe rows")
+    c.add_argument("--yes", action="store_true")
+    r = psub.add_parser("restore", help="restore the backup taken before 'probe write'")
+    r.add_argument("--yes", action="store_true")
     return parser
+
+
+def cmd_probe(args) -> int:
+    from . import probe
+    from .config import load_paths
+
+    paths = load_paths()
+    print(f"library: {paths.library_dir}\ndata:    {paths.data_dir}")
+    try:
+        if args.probe_cmd == "tracks":
+            for tr in probe.find_tracks(paths, args.query):
+                print(f"  {tr.id:>12}  {tr.title}")
+            return 0
+        if args.probe_cmd == "verify":
+            rec = probe.load_record(paths)
+            print(f"probe: {rec}")
+            for k, v in probe.verify(paths).items():
+                print(f"  {k}: {v}")
+            return 0
+        if not args.yes:
+            print(f"dry run: would run 'probe {args.probe_cmd}'. Re-run with --yes to write.")
+            return 0
+        if args.probe_cmd == "write":
+            rec = probe.write(paths, args.track_id)
+            print(f"written: group={rec.group_id} tag={rec.tag_id} track='{rec.track_title}'")
+            print(f"backup:  {rec.backup_before_write}")
+        elif args.probe_cmd == "cleanup":
+            rec = probe.cleanup(paths)
+            print(f"cleaned up; backup: {rec.backup_before_cleanup}")
+        elif args.probe_cmd == "restore":
+            pre = probe.restore(paths)
+            print(f"restored pre-write backup; previous files kept in {pre}")
+        return 0
+    except probe.ProbeError as exc:
+        print(f"refused: {exc}")
+        return 2
 
 
 def cmd_check_processes() -> int:
@@ -37,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "check-processes":
         return cmd_check_processes()
+    if args.command == "probe":
+        return cmd_probe(args)
     return 0
 
 
