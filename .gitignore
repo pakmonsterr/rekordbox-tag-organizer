@@ -1,0 +1,19 @@
+# Library copies & databases (contain credentials) — never commit
+fixtures/live-copy/
+*.db
+*.db-wal
+*.db-shm
+*.edb
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+# Node
+node_modules/
+frontend/dist/
+# Build output / local data
+dist/
+.rkb-data/
+.DS_Store
