@@ -13,6 +13,17 @@ async function drag(page: Page, from: Locator, to: Locator) {
   await page.mouse.up();
 }
 
+/** Drag a node (by its body) to the middle of a band, or just below it. */
+async function dragTo(page: Page, node: Locator, band: Locator, where: "middle" | "below") {
+  const a = (await node.boundingBox())!, b = (await band.boundingBox())!;
+  const y = where === "middle" ? b.y + b.height / 2 : b.y + b.height + 30;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 5, a.y + a.height / 2 + 5, { steps: 3 });
+  await page.mouse.move(a.x + a.width / 2, y, { steps: 15 });
+  await page.mouse.up();
+}
+
 async function focus(page: Page, name: string) {
   const s = page.getByPlaceholder("Search genres…");
   await s.fill(name);
@@ -60,6 +71,26 @@ test.describe.serial("main path", () => {
       page.locator('[data-testid="node-edm"] .react-flow__handle-top'));
     await expect(page.getByTestId("graph-errors")).toContainText(/level rule|cycle/);
 
+    // drag groove into L1 (its parent's level) → refused with a warning, level unchanged
+    await fit();
+    await dragTo(page, page.getByTestId("node-groove"), page.getByTestId("band-1"), "middle");
+    await expect(page.getByTestId("graph-errors")).toContainText("can't be in the same level as its parent");
+    await fit();
+    await page.getByTestId("node-groove").click();
+    await expect(page.getByLabel("Level")).toHaveValue("2");
+
+    // drag groove below the last band → new level L3
+    await fit();
+    await dragTo(page, page.getByTestId("node-groove"), page.getByTestId("band-2"), "below");
+    await fit();
+    await page.getByTestId("node-groove").click();
+    await expect(page.getByLabel("Level")).toHaveValue("3");
+    await expect(page.getByTestId("band-3")).toBeVisible();
+
+    // bands are tinted differently per level
+    const bg = (t: string) => page.getByTestId(t).evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await bg("band-0")).not.toBe(await bg("band-1"));
+
     // color via the panel's hex field (same value the RGB picker sets)
     await fit();
     await page.getByTestId("node-groove").click();
@@ -69,7 +100,7 @@ test.describe.serial("main path", () => {
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Saved genres.yaml")).toBeVisible();
-    expect(yaml()).toMatch(/groove:\n\s+name: Groove\n\s+level: 2\n\s+parents: \[tech-house\]\n\s+color: '#3366ff'/);
+    expect(yaml()).toMatch(/groove:\n\s+name: Groove\n\s+level: 3\n\s+parents: \[tech-house\]\n\s+color: '#3366ff'/);
     await expect(page.getByTestId("node-groove")).toHaveCSS("border-radius", "18px");
   });
 
@@ -77,7 +108,7 @@ test.describe.serial("main path", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Sync", exact: true }).click();
     await expect(page.getByTestId("sync-summary")).toContainText("track tags added");
-    await expect(page.getByText("create group Genre L2")).toBeVisible();
+    await expect(page.getByText("create group Genre L3")).toBeVisible();
     const confirm = page.getByTestId("confirm");
     await expect(confirm).toBeEnabled();
     await confirm.click();

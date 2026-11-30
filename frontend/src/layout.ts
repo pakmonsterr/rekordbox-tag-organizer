@@ -13,6 +13,14 @@ export const PER_ROW = 8;
 
 export type Band = { level: number; y: number; h: number };
 export type Layout = { pos: Map<string, { x: number; y: number }>; bands: Band[]; width: number };
+export const NEW_BAND_H = BAND_PAD + ROW_H; // the "+ new level" drop zone
+
+/** Level under a canvas y coordinate; below the last band means a new level. */
+export function levelAt(bands: Band[], y: number): number {
+  if (!bands.length || y < bands[0].y) return 0;
+  for (const b of bands) if (y < b.y + b.h) return b.level;
+  return bands[bands.length - 1].level + 1;
+}
 
 const elk = new ELK();
 

@@ -38,6 +38,25 @@ export function edgeProblem(nodes: Map<string, GNode>, parent: string, child: st
   return null;
 }
 
+/** Why `key` can't move to `level`, or null if it can (R-GRAPH-3). */
+export function levelProblem(nodes: Map<string, GNode>, key: string, level: number): string | null {
+  const n = nodes.get(key);
+  if (!n) return "unknown genre";
+  if (level < 0) return "levels start at L0";
+  for (const p of n.parents) {
+    const pn = nodes.get(p);
+    if (!pn) continue;
+    if (pn.level === level) return `“${n.name}” can't be in the same level as its parent “${pn.name}” (L${pn.level}).`;
+    if (pn.level > level) return `“${n.name}” must be in a level below its parent “${pn.name}” (L${pn.level}).`;
+  }
+  for (const c of nodes.values()) {
+    if (!c.parents.includes(key)) continue;
+    if (c.level === level) return `“${n.name}” can't be in the same level as its child “${c.name}” (L${c.level}).`;
+    if (c.level < level) return `“${n.name}” must stay above its child “${c.name}” (L${c.level}).`;
+  }
+  return null;
+}
+
 export function problems(list: GNode[]): Problem[] {
   const out: Problem[] = [];
   const nodes = new Map(list.map((n) => [n.key, n]));

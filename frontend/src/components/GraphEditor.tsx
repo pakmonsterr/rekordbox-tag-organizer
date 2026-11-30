@@ -14,8 +14,8 @@ import {
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, type GNode, type GraphDoc } from "../api";
-import { edgeProblem, normName, problems as localProblems, slugify } from "../graphlogic";
-import { layout, type Layout } from "../layout";
+import { edgeProblem, levelProblem, normName, problems as localProblems, slugify } from "../graphlogic";
+import { layout, levelAt, NEW_BAND_H, NODE_H, type Layout } from "../layout";
 import { Modal } from "./Modal";
 
 type GenreData = { node: GNode; counts?: { leaf: number; closure: number }; hit: boolean; bad: boolean };
@@ -29,12 +29,12 @@ function GenreBox({ data, selected }: NodeProps<GenreNode>) {
   return (
     <div className={`genre ${node.color ? "colored" : ""} ${selected ? "sel" : ""} ${hit ? "hit" : ""} ${bad ? "bad" : ""}`}
       style={style} data-testid={`node-${node.key}`}>
-      <Handle type="target" position={Position.Top} />
+      <Handle type="target" position={Position.Top} className="port in" title="in: drop a line from a parent here" />
       <div className="genre-name">{node.name}</div>
       <div className="genre-meta">
         {counts ? `${counts.leaf} leaf · ${counts.closure} total` : node.rb_tag_id ? "synced" : "new"}
       </div>
-      <Handle type="source" position={Position.Bottom} />
+      <Handle type="source" position={Position.Bottom} className="port out" title="out: drag to a child genre" />
     </div>
   );
 }
@@ -73,6 +73,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<GNode | null>(null);
   const [saving, setSaving] = useState(false);
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
   const flow = useReactFlow();
 
   const load = useCallback(async () => {
@@ -114,11 +115,16 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const rfNodes: GenreNode[] = draft.map((n) => ({
     id: n.key,
     type: "genre",
-    position: lay.pos.get(n.key) ?? { x: 0, y: 0 },
+    position: drag?.id === n.key ? { x: drag.x, y: drag.y } : lay.pos.get(n.key) ?? { x: 0, y: 0 },
     data: { node: n, counts: doc?.counts?.[n.key], hit: hits.includes(n.key), bad: badKeys.has(n.key) },
     selected: n.key === sel,
-    draggable: false,
+    draggable: true,
   }));
+  // while dragging: which level the node would land in, and whether that's allowed
+  const dropLevel = drag ? levelAt(lay.bands, drag.y + NODE_H / 2) : null;
+  const dropProblem = drag && dropLevel !== null && dropLevel !== byKey.get(drag.id)?.level
+    ? levelProblem(byKey, drag.id, dropLevel) : null;
+  const lastBand = lay.bands[lay.bands.length - 1];
   const rfEdges: Edge[] = draft.flatMap((n) =>
     n.parents.map((p) => ({ id: `${p}->${n.key}`, source: p, target: n.key, selectable: false })),
   );
@@ -136,6 +142,22 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     update(child, { parents: [...byKey.get(child)!.parents, parent] });
   };
   const onConnect = (c: Connection) => c.source && c.target && connect(c.source, c.target);
+
+  const setLevel = (key: string, level: number) => {
+    const n = byKey.get(key);
+    if (!n || n.level === level) return;
+    const why = levelProblem(byKey, key, level);
+    if (why) {
+      setErrors([why]);
+      return;
+    }
+    setErrors([]);
+    update(key, { level });
+  };
+  const onDragStop = (id: string, y: number) => {
+    setDrag(null); // the node snaps to its band slot via the layout
+    setLevel(id, levelAt(lay.bands, y + NODE_H / 2));
+  };
 
   const save = async () => {
     if (local.length) {
@@ -222,26 +244,42 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             onConnect={onConnect}
             onNodeClick={(_, n) => setSel(n.id)}
             onPaneClick={() => setSel(null)}
+            onNodeDragStart={(_, n) => setDrag({ id: n.id, ...n.position })}
+            onNodeDrag={(_, n) => setDrag({ id: n.id, ...n.position })}
+            onNodeDragStop={(_, n) => onDragStop(n.id, n.position.y)}
+            connectionRadius={36}
             minZoom={0.1}
             proOptions={{ hideAttribution: true }}
           >
             <ViewportPortal>
               {lay.bands.map((b) => (
-                <div key={b.level} className={`band ${b.level % 2 ? "odd" : ""}`}
+                <div key={b.level} data-testid={`band-${b.level}`}
+                  className={`band tint-${b.level % 5} ${dropLevel === b.level ? (dropProblem ? "drop-bad" : "drop-ok") : ""}`}
                   style={{ transform: `translate(-80px, ${b.y}px)`, width: lay.width + 160, height: b.h }}>
                   <span className="band-label">L{b.level} · {doc.group_prefix}{b.level}</span>
                 </div>
               ))}
+              {drag && lastBand && (
+                <div data-testid="band-new"
+                  className={`band band-new ${dropLevel === lastBand.level + 1 ? (dropProblem ? "drop-bad" : "drop-ok") : ""}`}
+                  style={{ transform: `translate(-80px, ${lastBand.y + lastBand.h}px)`, width: lay.width + 160, height: NEW_BAND_H }}>
+                  <span className="band-label">+ new level L{lastBand.level + 1}</span>
+                </div>
+              )}
             </ViewportPortal>
             <Background gap={24} size={1} />
             <Controls showInteractive={false} />
           </ReactFlow>
+          {drag && dropProblem && <div className="drag-tip bad" role="status">{dropProblem}</div>}
+          {drag && !dropProblem && dropLevel !== byKey.get(drag.id)?.level && (
+            <div className="drag-tip ok" role="status">Move to L{dropLevel}</div>
+          )}
         </div>
         <aside className="side">
           {s ? (
             <NodePanel key={s.key} node={s} all={draft} byKey={byKey} counts={doc.counts?.[s.key]}
               onRename={(name) => update(s.key, { name })}
-              onLevel={(level) => update(s.key, { level })}
+              onLevel={(level) => setLevel(s.key, level)}
               onColor={(color) => update(s.key, { color })}
               onAddParent={(p) => connect(p, s.key)}
               onRemoveParent={(p) => update(s.key, { parents: s.parents.filter((x) => x !== p) })}
@@ -249,7 +287,8 @@ function Editor({ onSaved }: { onSaved: () => void }) {
           ) : (
             <div className="hint">
               <p>Click a genre to edit it.</p>
-              <p>Drag from a genre's bottom dot to another genre's top dot to make it a parent.</p>
+              <p>Drag a genre into another band to change its level.</p>
+              <p>Drag from a genre's <b>out</b> port (bottom) to another genre's <b>in</b> port (top) to make the second one its child.</p>
               <p>{draft.length} genres · {lay.bands.length} levels</p>
             </div>
           )}
