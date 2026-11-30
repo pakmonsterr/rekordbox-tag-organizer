@@ -54,6 +54,13 @@ Goal: Python can open a copy of the library and read My Tags through our own ada
 ## P2 — Write path, proven against rekordbox (the main risk)
 Goal: prove that rows we write show up in rekordbox 6 and 7 and survive a relaunch. Includes the HITL round-trip that was T-0.3.
 
+- [x] P2.1 — 2026-11-29: `rb/writer.py`; conventions copied from rekordbox's own rows (uint32 tag IDs, UUID4 link IDs + separate UUID, UTC ms timestamps, +1 USN per row); rollback, ownership guard and untouched-rows checks pass.
+- [x] P2.2 — 2026-11-29: `safety/backup.py`; byte-exact restore, never leaves a stale `-wal`, moves current files to a pre-restore backup, refuses while rekordbox runs or inside `~/Library/Pioneer`.
+- [x] P2.3 — 2026-11-29: `rkb probe …`; full write → verify → cleanup → restore cycle passes on copies, also through the CLI with the real process check; live library hash unchanged.
+- [ ] P2.4 — prepared; **waiting on the owner** (needs a track choice and the owner present).
+- [ ] P2.5 — after P2.4.
+- [ ] P2.6 — 2026-11-29: automated part done (`rkb compat`; 49 tests pass). Live run: rekordbox6 6.8.8.0308, rekordbox7 7.2.14.0323, decrypts with the universal key, READ-ONLY until the owner approves the baseline.
+
 - [ ] **P2.1 Write primitives** (adapter): create group, create tag, rename tag, move tag (`ParentID`), soft-delete tag, add link, soft-delete link, all in one transaction, applying design §3.4 conventions (random uint32 IDs, UUID v4, `localUpdateCount` increment, `rb_local_usn`, timestamps).
   **[AUTO]** Tests on a *fresh fixture copy for each test*: each primitive → re-open → the row has the expected values; foreign rows' hash unchanged; `localUpdateCount` went up by the number of rows written; a failure mid-transaction → no changes.
 - [ ] **P2.2 Backup / verify / restore** (`safety/backup.py`, design §6 steps 4/6/7). Backups go in the app data dir only.
