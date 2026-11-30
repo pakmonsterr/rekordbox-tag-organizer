@@ -54,6 +54,9 @@ class Graph:
     group_prefix: str = "Genre L"
     managed_groups: dict[int, str] = field(default_factory=dict)  # level -> rekordbox group ID
     schema_version: int = 1
+    # UI-only extra room around each level's band: level -> (top, bottom, left, right) px.
+    # Purely visual; never sent to rekordbox.
+    bands: dict[int, tuple[int, int, int, int]] = field(default_factory=dict)
 
     # --- queries -----------------------------------------------------------
 
@@ -105,7 +108,7 @@ class Graph:
 
     def copy(self) -> "Graph":
         return Graph(dict(self.nodes), self.group_prefix, dict(self.managed_groups),
-                     self.schema_version)
+                     self.schema_version, dict(self.bands))
 
     # --- validation --------------------------------------------------------
 
@@ -158,6 +161,10 @@ class Graph:
         out: list[tuple[str | None, str]] = []
         seen: dict[str, str] = {}
         tag_ids: dict[str, str] = {}
+        for lvl, sp in self.bands.items():
+            if (not isinstance(lvl, int) or lvl < 0 or len(sp) != 4
+                    or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in sp)):
+                out.append((None, f"bands: level {lvl!r} needs whole numbers ≥ 0 for top/bottom/left/right"))
         for n in self.nodes.values():
             if not KEY_RE.match(n.key):
                 out.append((n.key, f"'{n.key}': key must be lowercase letters, digits and '-'"))
@@ -207,6 +214,7 @@ class Graph:
         candidate.validate()
         self.nodes = candidate.nodes
         self.managed_groups = candidate.managed_groups
+        self.bands = candidate.bands
 
     def add_node(self, name: str, level: int, parents: Iterable[str] = (),
                  key: str | None = None, rb_tag_id: str | None = None) -> str:
@@ -242,6 +250,14 @@ class Graph:
     def set_pos(self, key: str, pos: tuple[int, int] | None) -> None:
         c = self.copy()
         c.nodes[key] = replace(c.nodes[key], pos=None if pos is None else (int(pos[0]), int(pos[1])))
+        self._commit(c)
+
+    def set_band(self, level: int, top: int = 0, bottom: int = 0, left: int = 0, right: int = 0) -> None:
+        c = self.copy()
+        if top or bottom or left or right:
+            c.bands[level] = (top, bottom, left, right)
+        else:
+            c.bands.pop(level, None)
         self._commit(c)
 
     def set_rb_tag_id(self, key: str, tag_id: str | None) -> None:

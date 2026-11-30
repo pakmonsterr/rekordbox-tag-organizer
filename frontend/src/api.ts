@@ -5,10 +5,13 @@ export type GNode = {
   color?: string | null; // UI-only "#rrggbb"
   pos?: [number, number] | null; // UI-only spot: x, and y from the top of its level's band
 };
+/** UI-only extra room around a level's band, in canvas px. */
+export type BandSpace = { top: number; bottom: number; left: number; right: number };
 export type GraphDoc = {
   version: string | null;
   group_prefix: string;
   managed_groups: Record<string, string>;
+  bands?: Record<string, BandSpace>;
   nodes: GNode[];
   counts?: Record<string, { leaf: number; closure: number }>;
 };
@@ -97,7 +100,7 @@ export const api = {
   approve: () => call<{ ok: boolean }>("POST", "/api/compat/approve"),
   quit: () => call<{ ok: boolean }>("POST", "/api/quit"),
   graph: (counts = false) => call<GraphDoc>("GET", `/api/graph${counts ? "?counts=true" : ""}`),
-  putGraph: (doc: { version: string | null; group_prefix?: string; nodes: Omit<GNode, "rb_tag_id">[] }) =>
+  putGraph: (doc: { version: string | null; group_prefix?: string; nodes: Omit<GNode, "rb_tag_id">[]; bands?: Record<string, BandSpace> }) =>
     call<GraphDoc>("PUT", "/api/graph", doc),
   adopt: (tag_id: string, parents: string[] = []) => call<GraphDoc>("POST", "/api/graph/adopt", { tag_id, parents }),
   libraryTags: () => call<LibraryTags>("GET", "/api/library/tags"),

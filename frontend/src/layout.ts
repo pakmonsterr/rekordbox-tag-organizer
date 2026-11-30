@@ -7,7 +7,7 @@
 //   band]. Bands grow to fit what's in them. A genre without a pos in a level that has placed
 //   genres goes at the right end of that level's first row.
 import ELK from "elkjs/lib/elk.bundled.js";
-import type { GNode } from "./api";
+import type { BandSpace, GNode } from "./api";
 
 export const NODE_W = 180;
 export const NODE_H = 58;
@@ -19,7 +19,8 @@ export const PER_ROW = 8;
 export const PART_GAP = 16;
 
 export type XY = { x: number; y: number };
-export type Band = { level: number; y: number; h: number };
+/** A level's band. `top`/`bottom`/`left`/`right` are the extra room the user dragged its edges out by. */
+export type Band = { level: number; y: number; h: number } & BandSpace;
 export type Layout = { pos: Map<string, XY>; bands: Band[]; minX: number; width: number };
 export const NEW_BAND_H = BAND_PAD + ROW_H; // the "+ new level" drop zone
 
@@ -30,17 +31,18 @@ export function levelAt(bands: Band[], y: number): number {
   return bands[bands.length - 1].level + 1;
 }
 
-/** Top of the band for `level` (a level just below the last band starts where it ends). */
+/** Where `level`'s genres are measured from: its band's top plus any extra room above
+ * (a level just below the last band starts where it ends). */
 export function bandTop(bands: Band[], level: number): number {
   const b = bands.find((x) => x.level === level);
-  if (b) return b.y;
+  if (b) return b.y + b.top;
   const last = bands[bands.length - 1];
   return last ? last.y + last.h : 0;
 }
 
 const elk = new ELK();
 
-export async function layout(nodes: GNode[]): Promise<Layout> {
+export async function layout(nodes: GNode[], space: Record<string, BandSpace> = {}): Promise<Layout> {
   const keys = new Set(nodes.map((n) => n.key));
   const res = await elk.layout({
     id: "root",
@@ -74,6 +76,9 @@ export async function layout(nodes: GNode[]): Promise<Layout> {
   const bands: Band[] = [];
   let y = 0;
   perLevel.forEach((list, level) => {
+    const sp: BandSpace = { top: 0, bottom: 0, left: 0, right: 0, ...(space[String(level)] as Partial<BandSpace> | undefined) };
+    const band0 = y;
+    y += sp.top; // extra room above: everything in the band starts lower
     let h: number;
     if (list.some((n) => n.pos)) {
       // placed level: saved spots; genres without one line up after the rightmost
@@ -98,8 +103,8 @@ export async function layout(nodes: GNode[]): Promise<Layout> {
         pos.set(n.key, { x: (autoW - rowW) / 2 + stagger + col * (NODE_W + GAP_X), y: y + BAND_PAD + row * ROW_H });
       });
     }
-    bands.push({ level, y, h });
-    y += h;
+    bands.push({ level, y: band0, h: sp.top + h + sp.bottom, ...sp });
+    y += h + sp.bottom;
   });
   const xs = [...pos.values()].map((p) => p.x);
   const minX = xs.length ? Math.min(0, ...xs) : 0;

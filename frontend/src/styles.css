@@ -194,3 +194,11 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .legend { font-weight: 600; }
 .legend.up { color: var(--hl-up); }
 .legend.down { color: var(--hl-down); }
+
+/* band edges you can drag out to give a level more room */
+.band-h { position: absolute; pointer-events: auto; z-index: 1; }
+.band-h.top { left: 0; right: 0; top: 0; height: 7px; cursor: ns-resize; }
+.band-h.bottom { left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+.band-h.left { top: 7px; bottom: 7px; left: 0; width: 8px; cursor: ew-resize; }
+.band-h.right { top: 7px; bottom: 7px; right: 0; width: 8px; cursor: ew-resize; }
+.band-h:hover, .band-h:active { background: var(--accent); opacity: .35; }

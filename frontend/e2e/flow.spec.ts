@@ -367,6 +367,60 @@ test.describe.serial("main path", () => {
     await expect.poll(() => /pos:/.test(yaml())).toBe(false);
   });
 
+  test("level bands can be dragged out on all four sides", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("node-edm")).toBeVisible();
+    await page.getByRole("button", { name: "Fit View" }).click();
+    await page.waitForTimeout(500);
+    const bb = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+    /** Drag a band edge by dx,dy screen px, grabbing it near its start so no line is in the way. */
+    const pull = async (id: string, dx: number, dy: number) => {
+      const h = await bb(id);
+      const x = h.width > h.height ? h.x + 20 : h.x + h.width / 2, y = h.width > h.height ? h.y + h.height / 2 : h.y + 20;
+      await page.mouse.move(x, y); await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 10 }); await page.mouse.up();
+      await page.waitForTimeout(200);
+    };
+    const b1 = await bb("band-1"), b2 = await bb("band-2");
+
+    await pull("band-1-bottom", 0, 80);                               // more room below L1
+    expect((await bb("band-1")).height - b1.height).toBeCloseTo(80, -1);
+    expect((await bb("band-2")).y - b2.y).toBeCloseTo(80, -1);
+
+    const node = page.getByTestId("node-kpop");
+    const n0 = (await node.boundingBox())!.y;
+    await pull("band-1-top", 0, -60);                                 // more room above L1: the top edge follows the pointer…
+    expect((await bb("band-1")).y - b1.y).toBeCloseTo(-60, -1);
+    expect(Math.abs((await node.boundingBox())!.y - n0)).toBeLessThan(4); // …and what's inside stays put
+
+    const w = (await bb("band-1")).width, x0 = (await bb("band-1")).x;
+    await pull("band-1-right", 100, 0);
+    expect((await bb("band-1")).width - w).toBeCloseTo(100, -1);
+    await pull("band-1-left", -50, 0);
+    expect((await bb("band-1")).x - x0).toBeCloseTo(-50, -1);
+    await page.getByRole("button", { name: "Fit View" }).click();    // the right edge may have gone off screen
+    await page.waitForTimeout(500);
+    const ratio = async () => (await bb("band-1")).width / (await bb("band-0")).width;
+    const before = await ratio();
+    await page.getByTestId("band-1-right").dblclick();               // double-click resets that side
+    await page.waitForTimeout(200);
+    expect(await ratio()).toBeLessThan(before);
+
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => /\nbands:\n  1: \{top: \d+, bottom: \d+, left: \d+\}\n/.test(yaml())).toBe(true);
+    const h1 = (await bb("band-1")).height;
+    await page.reload();
+    await expect(page.getByTestId("node-edm")).toBeVisible();
+    await page.getByRole("button", { name: "Fit View" }).click();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    expect((await bb("band-1")).height / (await bb("band-0")).height).toBeGreaterThan(h1 / b1.height * 0.6);
+
+    await page.getByRole("button", { name: "Auto-arrange" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => /bands:/.test(yaml())).toBe(false);
+  });
+
   test("adding a parent drops the grandparent link it makes redundant", async ({ page, request }) => {
     const H = { "X-RKB": "1" };
     const g0 = await (await request.get("/api/graph")).json();

@@ -327,3 +327,17 @@ def test_graph_pos(env: Env):
     assert env.put("/api/graph", json={"version": r.json()["version"], "nodes": bad}).status_code == 422
     # pos is display-only: the sync plan doesn't change because of it
     assert env.post("/api/sync/preview").status_code == 200
+
+
+def test_graph_bands(env: Env):
+    env.approve_and_import()
+    g = env.get("/api/graph").json()
+    assert g["bands"] == {}
+    r = env.put("/api/graph", json={"version": g["version"], "nodes": g["nodes"], "bands": {"1": {"top": 30.4, "left": 80}}})
+    assert r.status_code == 200
+    assert r.json()["bands"] == {"1": {"top": 30, "bottom": 0, "left": 80, "right": 0}}
+    # leaving bands out keeps them
+    r2 = env.put("/api/graph", json={"version": r.json()["version"], "nodes": r.json()["nodes"]})
+    assert r2.json()["bands"]["1"]["top"] == 30
+    bad = env.put("/api/graph", json={"version": r2.json()["version"], "nodes": g["nodes"], "bands": {"1": {"top": -1}}})
+    assert bad.status_code == 422

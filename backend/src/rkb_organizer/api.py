@@ -60,6 +60,8 @@ class GraphIn(BaseModel):
     version: str | None = None          # from GET; mismatch → 409
     group_prefix: str | None = None
     nodes: list[NodeIn]
+    # UI-only extra room per level band: {"1": {"top": 40, "right": 120}}; omitted = keep as is
+    bands: dict[int, dict[str, float]] | None = None
 
 
 class ImportNodeIn(NodeIn):
@@ -169,6 +171,7 @@ def graph_json(g: Graph, version: str | None) -> dict:
         "version": version,
         "group_prefix": g.group_prefix,
         "managed_groups": {str(k): v for k, v in sorted(g.managed_groups.items())},
+        "bands": {str(k): dict(zip(("top", "bottom", "left", "right"), v)) for k, v in sorted(g.bands.items())},
         "nodes": [{"key": n.key, "name": n.name, "level": n.level, "parents": list(n.parents),
                    "rb_tag_id": n.rb_tag_id, "color": n.color, "pos": list(n.pos) if n.pos else None} for n in g.nodes.values()],
     }
@@ -327,8 +330,18 @@ def create_app(st: AppState) -> FastAPI:
             nodes[n.key] = Node(n.key, n.name.strip(), n.level, tuple(n.parents), keep,
                                 n.color.lower() if n.color else None,
                                 _pos(n.pos))
+        bands = dict(old.bands)
+        if body.bands is not None:
+            bands = {}
+            for lvl, sp in body.bands.items():
+                if set(sp) - {"top", "bottom", "left", "right"} or any(v < 0 for v in sp.values()):
+                    raise HTTPException(422, {"error": "invalid graph", "problems": [
+                        {"node": None, "message": f"bands: level {lvl} needs top/bottom/left/right ≥ 0"}]})
+                v = tuple(round(sp.get(s, 0)) for s in ("top", "bottom", "left", "right"))
+                if any(v):
+                    bands[lvl] = v
         new = Graph(nodes, body.group_prefix or old.group_prefix, dict(old.managed_groups),
-                    old.schema_version)
+                    old.schema_version, bands)
         try:
             new.validate()
         except GraphError as e:

@@ -140,3 +140,21 @@ def test_bad_pos_rejected():
     bad = HAND.replace("    name: House\n", "    name: House\n    pos: left\n")
     with pytest.raises(GraphFileError, match="pos must be"):
         GraphFile.loads(bad)
+
+
+def test_bands_round_trip_and_removal():
+    gf = GraphFile.loads(HAND)
+    gf.graph.set_band(1, top=40, right=120)
+    out = gf.dumps()
+    assert "bands:\n  1: {top: 40, right: 120}\n" in out
+    assert out.index("bands:") < out.index("nodes:")
+    assert GraphFile.loads(out).graph.bands == {1: (40, 0, 0, 120)}
+    gf2 = GraphFile.loads(out)
+    gf2.graph.set_band(1)
+    assert gf2.dumps() == HAND
+
+
+def test_bad_bands_rejected():
+    bad = HAND.replace("nodes:", "bands:\n  1: {top: -5}\nnodes:", 1)
+    with pytest.raises(GraphFileError, match="bands: level 1"):
+        GraphFile.loads(bad)

@@ -23,6 +23,9 @@ from .graph import Graph, GraphError, Node
 SCHEMA_VERSION = 1
 
 
+SIDES = ("top", "bottom", "left", "right")
+
+
 class GraphFileError(ValueError):
     def __init__(self, path: Path | None, problems: list[tuple[int | None, str]]):
         self.path = path
@@ -105,6 +108,19 @@ class GraphFile:
             else:
                 managed[lvl] = str(gid)
 
+        bands: dict[int, tuple[int, int, int, int]] = {}
+        rb = doc.get("bands") or {}
+        if not isinstance(rb, dict):
+            probs.append((_line(doc, "bands"), "bands must be a mapping of level -> {top, bottom, left, right}"))
+            rb = {}
+        for lvl, sp in rb.items():
+            ok = isinstance(lvl, int) and not isinstance(lvl, bool) and isinstance(sp, dict) and not (set(sp) - set(SIDES))
+            vals = tuple(sp.get(k, 0) for k in SIDES) if ok else ()
+            if not ok or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in vals):
+                probs.append((_line(rb, lvl), f"bands: level {lvl!r} needs top/bottom/left/right numbers ≥ 0"))
+                continue
+            bands[lvl] = tuple(round(v) for v in vals)  # type: ignore[assignment]
+
         nodes: dict[str, Node] = {}
         lines: dict[str, int | None] = {}
         raw_nodes = doc.get("nodes") or {}
@@ -150,7 +166,7 @@ class GraphFile:
         if probs:
             raise GraphFileError(path, probs)
 
-        graph = Graph(nodes, prefix, managed, ver)
+        graph = Graph(nodes, prefix, managed, ver, {k: v for k, v in bands.items() if any(v)})
         gprobs = graph.problems()
         if gprobs:
             raise GraphFileError(path, [(lines.get(k) if k else None, m) for k, m in gprobs])
@@ -179,6 +195,21 @@ class GraphFile:
             doc["schema_version"] = g.schema_version
         if doc.get("group_prefix") != g.group_prefix:
             doc["group_prefix"] = g.group_prefix
+
+        cur_bands = {k: tuple(round(v.get(s, 0)) for s in SIDES) for k, v in (doc.get("bands") or {}).items()}
+        if cur_bands != g.bands:
+            if not g.bands:
+                doc.pop("bands", None)
+            else:
+                bm = CommentedMap()
+                for lvl in sorted(g.bands):
+                    sp = CommentedMap((s, v) for s, v in zip(SIDES, g.bands[lvl]) if v)
+                    sp.fa.set_flow_style()
+                    bm[lvl] = sp
+                if "bands" in doc:
+                    doc["bands"] = bm
+                else:  # keep it next to the other top-level settings, before nodes
+                    doc.insert(list(doc).index("nodes") if "nodes" in doc else len(doc), "bands", bm)
 
         mg = doc.get("managed_groups")
         if not isinstance(mg, CommentedMap):

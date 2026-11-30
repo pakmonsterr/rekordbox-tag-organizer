@@ -14,7 +14,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, type GNode, type GraphDoc } from "../api";
+import { api, ApiError, type BandSpace, type GNode, type GraphDoc } from "../api";
 import { addParent, ancestors, descendants, edgeProblem, levelProblem, normName, problems as localProblems, slugify } from "../graphlogic";
 import { bandTop, layout, levelAt, NEW_BAND_H, NODE_H, part, type Layout, type XY } from "../layout";
 import { Modal } from "./Modal";
@@ -109,6 +109,9 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const [search, setSearch] = useState("");
   const [lay, setLay] = useState<Layout>({ pos: new Map(), bands: [], minX: 0, width: 0 });
   const [hover, setHover] = useState<string | null>(null);
+  // extra room the user dragged each level's band out by (UI-only, saved with the graph)
+  const [space, setSpace] = useState<Record<string, BandSpace>>({});
+  const resizing = useRef<{ level: number; side: keyof BandSpace; x0: number; y0: number; start: BandSpace; vy: number } | null>(null);
   const [fitted, setFitted] = useState(false);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<GNode | null>(null);
@@ -144,6 +147,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     const d = await api.graph(true).catch(() => api.graph(false));
     setDoc(d);
     setDraft(d.nodes);
+    setSpace(d.bands ?? {});
     setErrors([]);
   }, []);
   useEffect(() => {
@@ -151,7 +155,8 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   }, [load]);
 
   const byKey = useMemo(() => new Map(draft.map((n) => [n.key, n])), [draft]);
-  const dirty = useMemo(() => doc !== null && JSON.stringify(doc.nodes.map(strip)) !== JSON.stringify(draft.map(strip)), [doc, draft]);
+  const dirty = useMemo(() => doc !== null && (JSON.stringify(doc.nodes.map(strip)) !== JSON.stringify(draft.map(strip))
+    || JSON.stringify(cleanSpace(doc.bands ?? {})) !== JSON.stringify(cleanSpace(space))), [doc, draft, space]);
   const local = useMemo(() => localProblems(draft), [draft]);
   const badKeys = new Set(local.map((p) => p.node));
 
@@ -159,12 +164,12 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const shape = useMemo(() => JSON.stringify(draft.map((n) => [n.key, n.level, n.parents, n.pos ?? null])), [draft]);
   useEffect(() => {
     let live = true;
-    layout(draft).then((l) => live && setLay(l));
+    layout(draft, space).then((l) => live && setLay(l));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shape]);
+  }, [shape, JSON.stringify(space)]);
 
   const q = normName(search);
   const hits = q ? draft.filter((n) => normName(n.name).includes(q)).map((n) => n.key) : [];
@@ -404,8 +409,49 @@ function Editor({ onSaved }: { onSaved: () => void }) {
       return m.pos && m.pos[0] === pos[0] && m.pos[1] === pos[1] ? m : { ...m, pos };
     }));
   };
-  const arranged = draft.some((n) => n.pos);
-  const autoArrange = () => setDraft((d) => d.map((n) => (n.pos ? { ...n, pos: null } : n)));
+  const arranged = draft.some((n) => n.pos) || Object.keys(cleanSpace(space)).length > 0;
+  const autoArrange = () => { setDraft((d) => d.map((n) => (n.pos ? { ...n, pos: null } : n))); setSpace({}); };
+
+  // --- dragging a band's edges out (or back in) ------------------------------------
+  const sp = (level: number): BandSpace => ({ top: 0, bottom: 0, left: 0, right: 0, ...(space[String(level)] as Partial<BandSpace> | undefined) });
+  const setSide = (level: number, side: keyof BandSpace, v: number) =>
+    setSpace((s) => ({ ...s, [String(level)]: { ...sp(level), ...s[String(level)], [side]: Math.max(0, Math.round(v)) } }));
+  const lastDown = useRef<{ id: string; t: number }>({ id: "", t: 0 });
+  const startResize = (e: React.PointerEvent, level: number, side: keyof BandSpace) => {
+    e.stopPropagation();
+    e.preventDefault();
+    // a second press on the same edge within 350 ms is a double-click: reset that side
+    const id = `${level}:${side}`, now = performance.now();
+    if (lastDown.current.id === id && now - lastDown.current.t < 350) {
+      lastDown.current = { id: "", t: 0 };
+      return setSide(level, side, 0);
+    }
+    lastDown.current = { id, t: now };
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    resizing.current = { level, side, x0: e.clientX, y0: e.clientY, start: sp(level), vy: flow.getViewport().y };
+  };
+  const moveResize = (e: React.PointerEvent) => {
+    const r = resizing.current;
+    if (!r) return;
+    const z = flow.getZoom();
+    const dx = (e.clientX - r.x0) / z, dy = (e.clientY - r.y0) / z;
+    const v = r.side === "top" ? r.start.top - dy : r.side === "bottom" ? r.start.bottom + dy
+      : r.side === "left" ? r.start.left - dx : r.start.right + dx;
+    setSide(r.level, r.side, v);
+    if (r.side === "top") {
+      // growing a band upward: keep what's below the edge still on screen, so the edge follows the pointer
+      const grown = Math.max(0, Math.round(v)) - r.start.top;
+      const vp = flow.getViewport();
+      flow.setViewport({ ...vp, y: r.vy - grown * z });
+    }
+  };
+  const endResize = () => { resizing.current = null; };
+  const edge = (level: number, side: keyof BandSpace) => (
+    <div key={side} className={`band-h ${side} nodrag nopan`} data-testid={`band-${level}-${side}`}
+      title={`Drag to give L${level} more room ${side === "top" ? "above" : side === "bottom" ? "below" : `on the ${side}`} · double-click to reset`}
+      onPointerDown={(e) => startResize(e, level, side)} onPointerMove={moveResize}
+      onPointerUp={endResize} onPointerCancel={endResize} />
+  );
 
   const save = async () => {
     if (local.length) {
@@ -414,11 +460,12 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     }
     setSaving(true);
     try {
-      const d = await api.putGraph({ version: doc!.version, nodes: draft.map(strip) });
+      const d = await api.putGraph({ version: doc!.version, nodes: draft.map(strip), bands: cleanSpace(space) });
       setNotice("Saved genres.yaml");
       setTimeout(() => setNotice(null), 2500);
       setDoc({ ...d, counts: doc?.counts });
       setDraft(d.nodes);
+      setSpace(d.bands ?? {});
       setErrors([]);
       onSaved();
     } catch (e) {
@@ -478,7 +525,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
         <span className="spacer" />
         {dirty && <span className="dirty">Unsaved changes</span>}
         {notice && <span className="notice">{notice}</span>}
-        <button disabled={!dirty} onClick={() => { setDraft(doc.nodes); setErrors([]); }}>Discard</button>
+        <button disabled={!dirty} onClick={() => { setDraft(doc.nodes); setSpace(doc.bands ?? {}); setErrors([]); }}>Discard</button>
         <button className="primary" disabled={!dirty || saving} onClick={save}>Save</button>
       </div>
       {info && (
@@ -528,8 +575,9 @@ function Editor({ onSaved }: { onSaved: () => void }) {
               {lay.bands.map((b) => (
                 <div key={b.level} data-testid={`band-${b.level}`}
                   className={`band tint-${b.level % 7} ${dropLevel === b.level ? (dropProblem ? "drop-bad" : "drop-ok") : ""}`}
-                  style={{ transform: `translate(${lay.minX - 80}px, ${b.y}px)`, width: lay.width + 160, height: b.h }}>
+                  style={{ transform: `translate(${lay.minX - 80 - b.left}px, ${b.y}px)`, width: lay.width + 160 + b.left + b.right, height: b.h }}>
                   <span className="band-label">L{b.level} · {doc.group_prefix}{b.level}</span>
+                  {!drag && (["top", "bottom", "left", "right"] as const).map((side) => edge(b.level, side))}
                 </div>
               ))}
               {drag && lastBand && (
@@ -581,7 +629,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
           ) : (
             <div className="hint">
               <p>Click a genre to edit it.</p>
-              <p>Drag a genre anywhere inside its band to arrange it (gaps are fine; neighbours slide out of the way), or into another band to change its level. <b>Auto-arrange</b> undoes manual placement.</p>
+              <p>Drag a genre anywhere inside its band to arrange it (gaps are fine; neighbours slide out of the way), or into another band to change its level. Drag a band's top, bottom, left or right edge to give that level more room (double-click an edge to reset). <b>Auto-arrange</b> undoes all of this.</p>
               <p>Hover a genre to light up its <span className="legend up">parents</span> and <span className="legend down">children</span>.</p>
               <p>Move around: drag empty space, scroll with two fingers, or hold <b>Space</b> and drag anywhere (even over genres). Pinch or ⌘-scroll to zoom.</p>
               <p>Drag from a genre's <b>out</b> port (bottom) to another genre's <b>in</b> port (top) to make the second one its child.</p>
@@ -615,6 +663,12 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     </div>
   );
 }
+
+/** Band space without all-zero entries, rounded, so "nothing changed" compares equal. */
+const cleanSpace = (s: Record<string, BandSpace>) => Object.fromEntries(Object.entries(s)
+  .map(([k, v]) => [k, { top: Math.round(v.top ?? 0), bottom: Math.round(v.bottom ?? 0), left: Math.round(v.left ?? 0), right: Math.round(v.right ?? 0) }] as const)
+  .filter(([, v]) => v.top || v.bottom || v.left || v.right)
+  .sort(([a], [b]) => Number(a) - Number(b)));
 
 const strip = (n: GNode) => ({ key: n.key, name: n.name, level: n.level, parents: n.parents, color: n.color ?? null, pos: n.pos ?? null });
 
