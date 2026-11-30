@@ -1,0 +1,62 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, type Status } from "./api";
+import { GraphEditor } from "./components/GraphEditor";
+import { HistoryPage } from "./components/HistoryPage";
+import { ImportWizard } from "./components/ImportWizard";
+import { StatusBanner } from "./components/StatusBanner";
+import { SyncPage } from "./components/SyncPage";
+
+type Tab = "graph" | "sync" | "history";
+
+export function App() {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [tab, setTab] = useState<Tab>("graph");
+  const [gen, setGen] = useState(0); // bump to reload child pages
+  const [stopped, setStopped] = useState(false);
+
+  const refresh = useCallback(() => api.status().then(setStatus).catch(() => undefined), []);
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 5000); // also the server's "UI connected" heartbeat
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  const quit = async () => {
+    await api.quit().catch(() => undefined);
+    setStopped(true);
+  };
+  const bump = () => { setGen((g) => g + 1); refresh(); };
+
+  if (stopped) return <div className="stopped"><h1>rkb organizer has stopped.</h1><p>You can close this tab.</p></div>;
+
+  return (
+    <div className="app">
+      <header>
+        <h1>rkb organizer</h1>
+        {status?.graph_exists && (
+          <nav>
+            {(["graph", "sync", "history"] as Tab[]).map((t) => (
+              <button key={t} className={tab === t ? "tab on" : "tab"} onClick={() => setTab(t)}>
+                {t === "graph" ? "Genres" : t === "sync" ? "Sync" : "History"}
+              </button>
+            ))}
+          </nav>
+        )}
+        <span className="spacer" />
+        <button className="ghost" data-testid="quit" onClick={quit}>Quit</button>
+      </header>
+      <StatusBanner status={status} onChange={refresh} />
+      <main>
+        {!status ? null : !status.graph_exists ? (
+          <ImportWizard onDone={bump} />
+        ) : tab === "graph" ? (
+          <GraphEditor key={gen} onSaved={refresh} />
+        ) : tab === "sync" ? (
+          <SyncPage key={gen} onSynced={refresh} />
+        ) : (
+          <HistoryPage key={gen} onRestored={refresh} />
+        )}
+      </main>
+    </div>
+  );
+}

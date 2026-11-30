@@ -1,0 +1,59 @@
+// Client-side mirror of backend graph rules (domain/graph.py) for instant feedback.
+// The server re-validates on save; it is the authority.
+
+import type { GNode } from "./api";
+
+export type Problem = { node: string | null; message: string };
+
+export const normName = (s: string) => s.trim().split(/\s+/).join(" ").toLowerCase();
+
+export function slugify(name: string, taken: Set<string>): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "genre";
+  let k = base;
+  for (let i = 2; taken.has(k); i++) k = `${base}-${i}`;
+  return k;
+}
+
+export function ancestors(nodes: Map<string, GNode>, key: string): Set<string> {
+  const out = new Set<string>();
+  const stack = [...(nodes.get(key)?.parents ?? [])];
+  while (stack.length) {
+    const p = stack.pop()!;
+    if (out.has(p) || !nodes.has(p)) continue;
+    out.add(p);
+    stack.push(...nodes.get(p)!.parents);
+  }
+  return out;
+}
+
+/** Why adding parent→child would be invalid, or null if it is fine. */
+export function edgeProblem(nodes: Map<string, GNode>, parent: string, child: string): string | null {
+  const p = nodes.get(parent), c = nodes.get(child);
+  if (!p || !c) return "unknown genre";
+  if (parent === child) return `cycle: ${c.name} → ${c.name}`;
+  if (c.parents.includes(parent)) return `${p.name} is already a parent of ${c.name}`;
+  if (ancestors(nodes, parent).has(child)) return `cycle: ${c.name} is already above ${p.name}`;
+  if (p.level >= c.level)
+    return `level rule: parent '${p.name}' (L${p.level}) must be above child '${c.name}' (L${c.level})`;
+  return null;
+}
+
+export function problems(list: GNode[]): Problem[] {
+  const out: Problem[] = [];
+  const nodes = new Map(list.map((n) => [n.key, n]));
+  const seen = new Map<string, string>();
+  for (const n of list) {
+    if (!n.name.trim()) out.push({ node: n.key, message: `'${n.key}': name is empty` });
+    if (!Number.isInteger(n.level) || n.level < 0) out.push({ node: n.key, message: `'${n.name}': level must be ≥ 0` });
+    const nn = normName(n.name);
+    if (seen.has(nn)) out.push({ node: n.key, message: `duplicate name '${n.name}'` });
+    else seen.set(nn, n.key);
+    for (const p of n.parents) {
+      const pn = nodes.get(p);
+      if (!pn) out.push({ node: n.key, message: `'${n.name}': parent '${p}' does not exist` });
+      else if (pn.level >= n.level)
+        out.push({ node: n.key, message: `level rule: parent '${pn.name}' (L${pn.level}) must be above child '${n.name}' (L${n.level})` });
+    }
+  }
+  return out;
+}

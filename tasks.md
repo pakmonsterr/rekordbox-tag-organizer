@@ -137,6 +137,13 @@ Goal: prove that rows we write show up in rekordbox 6 and 7 and survive a relaun
 ---
 
 ## P6 — UI
+- [x] P6.1–P6.6 — 2026-11-30: `frontend/` (Vite 8, React 19, @xyflow/react 13, elkjs). The backend serves `frontend/dist`.
+  - Screens: status banner (with an approve button), Genres editor (one band per level, long levels wrap at 8 per row, drag to connect, side panel, search, counts, inline errors, delete flow with a forced reassign/remove choice), import wizard, Sync preview (conflict buttons, unknown-tag adopt, confirm dialog), History + restore, Quit.
+  - Backend additions: `GET/PUT /api/sync/choices` (stored conflict choices, consumed by a successful sync). The process check is skipped when the library dir isn't under `~/Library/Pioneer` (a copy can't be in use by rekordbox).
+  - Playwright uses system Chrome (no browser download). Tests: 6 with mocked API responses (banner, read-only, Confirm disabled/enabled, quit) and 5 against the real backend on a throwaway copy (import, editor, commit, delete flow, restore). 11 pass.
+  - `scripts/try_ui.sh` runs the whole app on a fresh library copy (this replaces `RKB_DB_PATH` from the plan).
+- [ ] Gate P6 — owner tries the UI on a copy.
+
 Each UI step: **[AUTO]** Playwright test for the main path; **[HUMAN]** a quick look by the owner at the end of the phase (not every step).
 - [ ] **P6.1 Scaffold**: Vite + React + TS in `frontend/`; the backend serves the built files; status banner (compat, read-only, rekordbox running); Quit button.
   **[AUTO]** Playwright: the banner shows "rekordbox running" when the mocked status says so.

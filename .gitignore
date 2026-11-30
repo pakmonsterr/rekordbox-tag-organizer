@@ -17,3 +17,5 @@ frontend/dist/
 dist/
 .rkb-data/
 .DS_Store
+frontend/test-results/
+frontend/playwright-report/

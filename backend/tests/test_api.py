@@ -285,3 +285,19 @@ def test_conflict_resolution_and_adopt(env: Env):
     assert env.post(f"/api/sync/commit/{pv['plan_id']}").json()["result"] == "OK"
     names = {n["key"]: n["name"] for n in env.get("/api/graph").json()["nodes"]}
     assert names["trance"] == "uplifting trance" and names["garage"] == "garage"
+
+
+def test_choices_are_stored_and_used(env: Env):
+    env.approve_and_import()
+    assert env.get("/api/sync/choices").json() == {"name_choices": {}, "delete_choices": {}}
+    r = env.put("/api/sync/choices", json={"name_choices": {"trance": "rekordbox"}, "delete_choices": {}})
+    assert r.status_code == 200
+    assert env.get("/api/sync/choices").json()["name_choices"] == {"trance": "rekordbox"}
+    pv = env.post("/api/sync/preview").json()
+    env.post(f"/api/sync/commit/{pv['plan_id']}")
+    assert env.get("/api/sync/choices").json()["name_choices"] == {}  # consumed
+
+
+def test_copy_is_never_busy(tmp_path: Path):
+    st = api.AppState(Paths(tmp_path / "lib", tmp_path / "data"))
+    assert st.busy() is False

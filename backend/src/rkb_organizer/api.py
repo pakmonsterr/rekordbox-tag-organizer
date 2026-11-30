@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
+import os
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -25,10 +27,11 @@ from typing import Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, sync
-from .config import Paths
+from .config import PIONEER_DIR, Paths, is_inside
 from .domain.graph import Graph, GraphError, Node
 from .domain.graph_io import GraphFile, GraphFileError
 from .domain.importer import propose_graph
@@ -80,16 +83,29 @@ class SyncOptionsIn(BaseModel):
     delete_source_group: bool = False
 
 
+class ChoicesIn(BaseModel):
+    name_choices: dict[str, Literal["app", "rekordbox"]] = Field(default_factory=dict)
+    delete_choices: dict[str, Literal["reassign", "remove"]] = Field(default_factory=dict)
+
+
 class RestoreIn(BaseModel):
     confirm: bool = False
 
 
 # --- app state -----------------------------------------------------------------
 
+UI_DIR = Path(os.environ.get("RKB_UI_DIR") or Path(__file__).resolve().parents[3] / "frontend" / "dist")
+
+
+def default_busy(paths: Paths) -> Callable[[], bool]:
+    """rekordbox only ever holds the real library; a copy elsewhere is never busy."""
+    return library_busy if is_inside(paths.library_dir, PIONEER_DIR) else (lambda: False)
+
+
 @dataclass
 class AppState:
     paths: Paths
-    busy: Callable[[], bool] = library_busy
+    busy: Callable[[], bool] | None = None
     apps: dict[str, Path] = field(default_factory=lambda: dict(compat.APPS))
     idle_timeout: float = IDLE_TIMEOUT_S
     idle_check: float = 60.0
@@ -97,6 +113,25 @@ class AppState:
     last_seen: float = field(default_factory=time.monotonic)
     previews: dict[str, sync.SyncOptions] = field(default_factory=dict)
     shutting_down: bool = False
+
+    def __post_init__(self) -> None:
+        if self.busy is None:
+            self.busy = default_busy(self.paths)
+
+    @property
+    def choices_file(self) -> Path:
+        return self.paths.data_dir / "choices.json"
+
+    def load_choices(self) -> dict:
+        try:
+            return json.loads(self.choices_file.read_text())
+        except (OSError, ValueError):
+            return {"name_choices": {}, "delete_choices": {}}
+
+    def save_choices(self, d: dict) -> None:
+        from .domain.graph_io import atomic_write_text
+
+        atomic_write_text(self.choices_file, json.dumps(d, indent=1))
 
     def touch(self) -> None:
         self.last_seen = time.monotonic()
@@ -364,9 +399,22 @@ def create_app(st: AppState) -> FastAPI:
 
     # -- sync --------------------------------------------------------------------
     def _opts(body: SyncOptionsIn | None) -> sync.SyncOptions:
+        """Stored choices (OQ-05/07, set via /api/sync/choices) + this request's."""
         b = body or SyncOptionsIn()
-        return sync.SyncOptions(dict(b.name_choices), dict(b.delete_choices),
+        saved = st.load_choices()
+        return sync.SyncOptions({**saved.get("name_choices", {}), **b.name_choices},
+                                {**saved.get("delete_choices", {}), **b.delete_choices},
                                 delete_source_group=b.delete_source_group)
+
+    @app.get("/api/sync/choices")
+    def get_choices():
+        return st.load_choices()
+
+    @app.put("/api/sync/choices")
+    def put_choices(body: ChoicesIn):
+        d = {"name_choices": dict(body.name_choices), "delete_choices": dict(body.delete_choices)}
+        st.save_choices(d)
+        return d
 
     @app.post("/api/sync/preview")
     def preview(body: SyncOptionsIn | None = None):
@@ -390,6 +438,8 @@ def create_app(st: AppState) -> FastAPI:
         except sync.SyncFailed as e:
             raise HTTPException(500, {"error": f"sync failed and the backup was restored: {e}"})
         st.previews.clear()
+        if res.result == "OK":
+            st.choices_file.unlink(missing_ok=True)  # choices are consumed by the sync
         return {"result": res.result, "backup": str(res.backup) if res.backup else None,
                 "summary": res.plan.summary()}
 
@@ -416,6 +466,18 @@ def create_app(st: AppState) -> FastAPI:
             raise HTTPException(409, {"error": str(e)})
         st.previews.clear()
         return {"ok": True, "pre_restore": str(pre)}
+
+    @app.get("/api/{rest:path}")
+    def api_404(rest: str):
+        raise HTTPException(404, {"error": "no such endpoint"})
+
+    if (UI_DIR / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=UI_DIR, html=True), name="ui")
+    else:
+        @app.get("/")
+        def no_ui():
+            return JSONResponse({"error": f"UI not built; run 'npm run build' in frontend/ ({UI_DIR})"},
+                                status_code=503)
 
     return app
 
