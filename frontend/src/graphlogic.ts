@@ -26,6 +26,20 @@ export function ancestors(nodes: Map<string, GNode>, key: string): Set<string> {
   return out;
 }
 
+export function descendants(nodes: Map<string, GNode>, key: string): Set<string> {
+  const kids = new Map<string, string[]>();
+  for (const n of nodes.values()) for (const p of n.parents) kids.set(p, [...(kids.get(p) ?? []), n.key]);
+  const out = new Set<string>();
+  const stack = [...(kids.get(key) ?? [])];
+  while (stack.length) {
+    const c = stack.pop()!;
+    if (out.has(c)) continue;
+    out.add(c);
+    stack.push(...(kids.get(c) ?? []));
+  }
+  return out;
+}
+
 /** Why adding parent→child would be invalid, or null if it is fine. */
 export function edgeProblem(nodes: Map<string, GNode>, parent: string, child: string): string | null {
   const p = nodes.get(parent), c = nodes.get(child);

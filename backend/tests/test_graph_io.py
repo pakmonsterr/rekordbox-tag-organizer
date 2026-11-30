@@ -125,18 +125,18 @@ def test_bad_color_rejected():
         GraphFile.loads(bad)
 
 
-def test_order_round_trip_and_removal():
+def test_pos_round_trip_and_removal():
     gf = GraphFile.loads(HAND)
-    gf.graph.set_order("house", 3)
+    gf.graph.set_pos("house", (120, 34))
     out = gf.dumps()
-    assert "    order: 3\n" in out
-    assert GraphFile.loads(out).graph.nodes["house"].order == 3
+    assert "    pos: [120, 34]\n" in out
+    assert GraphFile.loads(out).graph.nodes["house"].pos == (120, 34)
     gf2 = GraphFile.loads(out)
-    gf2.graph.set_order("house", None)
+    gf2.graph.set_pos("house", None)
     assert gf2.dumps() == HAND
 
 
-def test_bad_order_rejected():
-    bad = HAND.replace("    name: House\n", "    name: House\n    order: first\n")
-    with pytest.raises(GraphFileError, match="order must be a whole number"):
+def test_bad_pos_rejected():
+    bad = HAND.replace("    name: House\n", "    name: House\n    pos: left\n")
+    with pytest.raises(GraphFileError, match="pos must be"):
         GraphFile.loads(bad)

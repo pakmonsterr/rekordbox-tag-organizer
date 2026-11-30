@@ -266,7 +266,8 @@ test.describe.serial("main path", () => {
     await page.mouse.move(pop.x, pop.y, { steps: 5 });
     await page.mouse.up();
     expect(hiddenSeen).toBe(0);
-    await expect(page.getByRole("button", { name: "Discard" })).toBeDisabled(); // dropped back in place: no change
+    // it lands a few px off where it started (the drag starts after a small threshold): undo that
+    if (await page.getByRole("button", { name: "Discard" }).isEnabled()) await page.getByRole("button", { name: "Discard" }).click();
 
     // 2. pull kpop's only cable out of its in port onto empty canvas → orphaned
     await fit();
@@ -301,7 +302,7 @@ test.describe.serial("main path", () => {
     await page.mouse.move(e.x, e.y, { steps: 12 }); await page.mouse.up();
     expect(await parentsOf("ukg")).toEqual(["EDM"]);
 
-    // 5. drag a genre sideways past its neighbour: they swap, the level stays, order is saved
+    // 5. free placement: neighbours part while dragging, slide back, and the drop spot sticks
     await fit();
     const l1 = await page.evaluate(() => {
       const band = document.querySelector('[data-testid="band-1"]')!.getBoundingClientRect();
@@ -312,21 +313,58 @@ test.describe.serial("main path", () => {
       return l1.filter((n) => n.r.y < top + 5).sort((p, q) => p.r.x - q.r.x).map((n) => n.id);
     });
     const [first, second] = l1;
-    const f = await center(page.getByTestId(`node-${first}`)), sc = (await page.getByTestId(`node-${second}`).boundingBox())!;
+    const box = async (k: string) => (await page.getByTestId(`node-${k}`).boundingBox())!;
+    const overlap = (p: { x: number; y: number; width: number; height: number }, q: typeof p) =>
+      p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
+    const rest2 = await box(second);
+    const f = await center(page.getByTestId(`node-${first}`)), s2 = await center(page.getByTestId(`node-${second}`));
     await page.mouse.move(f.x, f.y); await page.mouse.down();
     await page.mouse.move(f.x + 5, f.y + 3, { steps: 3 });
-    await page.mouse.move(sc.x + sc.width - 10, f.y, { steps: 15 }); await page.mouse.up();
+    await page.mouse.move(s2.x, s2.y, { steps: 15 });                 // right on top of its neighbour…
+    const mid = await box(second);
+    expect(mid.x).not.toBeCloseTo(rest2.x, 0);                         // …which has slid away
+    expect(overlap(await box(first), mid)).toBe(false);
+    await page.mouse.move(f.x, f.y, { steps: 15 });                   // move off again (still holding)
+    expect((await box(second)).x).toBeCloseTo(rest2.x, 0);             // it slid back
+    await page.mouse.move(s2.x, s2.y, { steps: 15 }); await page.mouse.up();
     await page.waitForTimeout(300);
-    const after = { a: (await page.getByTestId(`node-${first}`).boundingBox())!, b: (await page.getByTestId(`node-${second}`).boundingBox())! };
-    expect(after.b.x).toBeLessThan(after.a.x);
-    expect(Math.abs(after.a.y - after.b.y)).toBeLessThan(5);
+    const row = await Promise.all(l1.map(box));
+    for (let i = 0; i < row.length; i++) for (let j = i + 1; j < row.length; j++) expect(overlap(row[i], row[j])).toBe(false);
+    expect(Math.abs((await box(first)).x - (s2.x - (await box(first)).width / 2))).toBeLessThan(8); // stays where dropped
+
+    // a genre dropped in empty space stays there, gap and all
+    const lastId = l1[l1.length - 1], lb = await box(lastId), lc = await center(page.getByTestId(`node-${lastId}`));
+    await page.mouse.move(lc.x, lc.y); await page.mouse.down();
+    await page.mouse.move(lc.x + 5, lc.y, { steps: 3 });
+    await page.mouse.move(lc.x + lb.width * 1.5, lc.y, { steps: 10 }); await page.mouse.up();
+    await page.waitForTimeout(300);
+    expect((await box(lastId)).x - lb.x).toBeGreaterThan(lb.width * 1.3);
+
+    // 6. hover lights up parents (up) and children (down) and fades the rest
+    await fit();
+    const g = page.getByTestId.bind(page);
+    await g("node-groove").hover();
+    await expect(g("node-groove")).toHaveClass(/hl-self/);
+    const cls = async (k: string) => (await g(`node-${k}`).getAttribute("class")) ?? "";
+    const gp = JSON.parse(await page.evaluate(() => fetch("/api/graph").then((r) => r.text())));
+    const groove = gp.nodes.find((n: { key: string }) => n.key === "groove");
+    for (const p of groove.parents) expect(await cls(p)).toMatch(/hl-up/);
+    expect(await cls("non-edm")).toMatch(/hl-dim/);
+    await expect(page.locator(".react-flow__edge.hl-up").first()).toBeVisible();
+    await page.mouse.move(5, 5);
+    await expect(page.locator(".genre.hl-dim")).toHaveCount(0);
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Saved genres.yaml")).toBeVisible();
-    const y = yaml();
-    const ord = (k: string) => Number(new RegExp(`\\n  ${k}:\\n(?:    .*\\n)*?    order: (\\d+)`).exec(y)?.[1]);
-    expect(ord(second)).toBeLessThan(ord(first));
-    expect(y).toMatch(/kpop:\n\s+name: kpop\n\s+level: 1\n\s+parents: \[\]/);
+    expect(yaml()).toMatch(new RegExp(`\\n  ${first}:\\n(?:    .*\\n)*?    pos: \\[-?\\d+, \\d+\\]`));
+    expect(yaml()).toMatch(/kpop:\n\s+name: kpop\n\s+level: 1\n\s+parents: \[\]/);
+
+    // Auto-arrange forgets the manual spots
+    await page.getByRole("button", { name: "Auto-arrange" }).click();
+    await expect(page.getByRole("button", { name: "Auto-arrange" })).toBeDisabled();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await expect.poll(() => /pos:/.test(yaml())).toBe(false);
   });
 
   test("adding a parent drops the grandparent link it makes redundant", async ({ page, request }) => {

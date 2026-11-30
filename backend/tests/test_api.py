@@ -315,15 +315,15 @@ def test_graph_color(env: Env):
     assert env.put("/api/graph", json={"version": r.json()["version"], "nodes": bad}).status_code == 422
 
 
-def test_graph_order(env: Env):
+def test_graph_pos(env: Env):
     env.approve_and_import()
     g = env.get("/api/graph").json()
-    nodes = [dict(n, order=2) if n["key"] == "kpop" else n for n in g["nodes"]]
+    nodes = [dict(n, pos=[10.4, 52.6]) if n["key"] == "kpop" else n for n in g["nodes"]]
     r = env.put("/api/graph", json={"version": g["version"], "nodes": nodes})
     assert r.status_code == 200
-    assert next(n for n in r.json()["nodes"] if n["key"] == "kpop")["order"] == 2
-    assert "order: 2" in env.paths.graph_file.read_text()
-    bad = [dict(n, order=-1) if n["key"] == "kpop" else n for n in r.json()["nodes"]]
+    assert next(n for n in r.json()["nodes"] if n["key"] == "kpop")["pos"] == [10, 53]
+    assert "pos: [10, 53]" in env.paths.graph_file.read_text()
+    bad = [dict(n, pos=[1, -5]) if n["key"] == "kpop" else n for n in r.json()["nodes"]]
     assert env.put("/api/graph", json={"version": r.json()["version"], "nodes": bad}).status_code == 422
-    # order is display-only: the sync plan doesn't change because of it
+    # pos is display-only: the sync plan doesn't change because of it
     assert env.post("/api/sync/preview").status_code == 200

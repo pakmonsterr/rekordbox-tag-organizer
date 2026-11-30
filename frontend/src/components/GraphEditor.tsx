@@ -15,20 +15,21 @@ import {
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type GNode, type GraphDoc } from "../api";
-import { addParent, edgeProblem, levelProblem, normName, problems as localProblems, slugify } from "../graphlogic";
-import { BAND_PAD, layout, levelAt, NEW_BAND_H, NODE_H, NODE_W, ROW_H, type Layout } from "../layout";
+import { addParent, ancestors, descendants, edgeProblem, levelProblem, normName, problems as localProblems, slugify } from "../graphlogic";
+import { bandTop, layout, levelAt, NEW_BAND_H, NODE_H, part, type Layout, type XY } from "../layout";
 import { Modal } from "./Modal";
 
-type GenreData = { node: GNode; counts?: { leaf: number; closure: number }; hit: boolean; bad: boolean };
+type Hl = "self" | "up" | "down" | "dim" | null; // hover highlight: the hovered genre, its ancestors, descendants, the rest
+type GenreData = { node: GNode; counts?: { leaf: number; closure: number }; hit: boolean; bad: boolean; hl: Hl };
 type GenreNode = Node<GenreData, "genre">;
 
 function GenreBox({ data, selected }: NodeProps<GenreNode>) {
-  const { node, counts, hit, bad } = data;
+  const { node, counts, hit, bad, hl } = data;
   const style = node.color
     ? { background: node.color, borderColor: shade(node.color, -0.25), color: readableOn(node.color) }
     : undefined;
   return (
-    <div className={`genre ${node.color ? "colored" : ""} ${selected ? "sel" : ""} ${hit ? "hit" : ""} ${bad ? "bad" : ""}`}
+    <div className={`genre ${node.color ? "colored" : ""} ${selected ? "sel" : ""} ${hit ? "hit" : ""} ${bad ? "bad" : ""} ${hl ? `hl-${hl}` : ""}`}
       style={style} data-testid={`node-${node.key}`}>
       <Handle type="target" position={Position.Top} className="port in" title="in: drop a line from a parent here" />
       <div className="genre-name">{node.name}</div>
@@ -106,7 +107,8 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     else setInfo(null);
   };
   const [search, setSearch] = useState("");
-  const [lay, setLay] = useState<Layout>({ pos: new Map(), bands: [], width: 0 });
+  const [lay, setLay] = useState<Layout>({ pos: new Map(), bands: [], minX: 0, width: 0 });
+  const [hover, setHover] = useState<string | null>(null);
   const [fitted, setFitted] = useState(false);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<GNode | null>(null);
@@ -154,7 +156,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const badKeys = new Set(local.map((p) => p.node));
 
   // layout on structural change
-  const shape = useMemo(() => JSON.stringify(draft.map((n) => [n.key, n.level, n.parents, n.order ?? null])), [draft]);
+  const shape = useMemo(() => JSON.stringify(draft.map((n) => [n.key, n.level, n.parents, n.pos ?? null])), [draft]);
   useEffect(() => {
     let live = true;
     layout(draft).then((l) => live && setLay(l));
@@ -174,21 +176,31 @@ function Editor({ onSaved }: { onSaved: () => void }) {
     }
   }, [lay, fitted, flow]);
 
+  // while dragging: which level the node would land in, and whether that's allowed
+  const dropLevel = drag ? levelAt(lay.bands, drag.y + NODE_H / 2) : null;
+  const dropProblem = drag && dropLevel !== null && dropLevel !== byKey.get(drag.id)?.level
+    ? levelProblem(byKey, drag.id, dropLevel) : null;
+  // genres in the level under the dragged one slide out of its way (and back once it moves on)
+  const levelKeys = (level: number, except: string) => draft.filter((n) => n.level === level && n.key !== except).map((n) => n.key);
+  const parted = drag && dropLevel !== null && !dropProblem
+    ? part(lay.pos, levelKeys(dropLevel, drag.id), { x: drag.x, y: drag.y }) : new Map<string, XY>();
+  // hovering a genre lights up everything above it (parents) and below it (children)
+  const busy = !!(drag || pull || rewire);
+  const up = hover && !busy ? ancestors(byKey, hover) : null;
+  const down = hover && !busy ? descendants(byKey, hover) : null;
+  const hlOf = (k: string): Hl => (!hover || busy ? null : k === hover ? "self" : up!.has(k) ? "up" : down!.has(k) ? "down" : "dim");
+
   const rfNodes: GenreNode[] = draft.map((n) => ({
     id: n.key,
     type: "genre",
-    position: drag?.id === n.key ? { x: drag.x, y: drag.y } : lay.pos.get(n.key) ?? { x: 0, y: 0 },
-    data: { node: n, counts: doc?.counts?.[n.key], hit: hits.includes(n.key), bad: badKeys.has(n.key) },
+    position: drag?.id === n.key ? { x: drag.x, y: drag.y } : parted.get(n.key) ?? lay.pos.get(n.key) ?? { x: 0, y: 0 },
+    data: { node: n, counts: doc?.counts?.[n.key], hit: hits.includes(n.key), bad: badKeys.has(n.key), hl: hlOf(n.key) },
     selected: n.key === sel,
     draggable: true,
     // Hand back the size React Flow already measured. A node object without it is hidden until
     // it's measured again, which made every genre flicker on each frame of a drag.
     measured: flow.getInternalNode(n.key)?.measured,
   }));
-  // while dragging: which level the node would land in, and whether that's allowed
-  const dropLevel = drag ? levelAt(lay.bands, drag.y + NODE_H / 2) : null;
-  const dropProblem = drag && dropLevel !== null && dropLevel !== byKey.get(drag.id)?.level
-    ? levelProblem(byKey, drag.id, dropLevel) : null;
   const lastBand = lay.bands[lay.bands.length - 1];
   const rfEdges: Edge[] = draft.flatMap((n) =>
     n.parents.filter((p) => !(pull?.child === n.key && pull.parent === p)).map((p) => {
@@ -198,8 +210,12 @@ function Editor({ onSaved }: { onSaved: () => void }) {
       // unselected line's ends are only grabbable where that's unambiguous: the child end,
       // when it's the child's only parent. Clicking a line makes both of its ends grabbable.
       const reconnectable: boolean | "target" = sel ? true : n.parents.length === 1 ? "target" : false;
-      return { id, source: p, target: n.key, selected: sel, reconnectable, zIndex: sel ? 1000 : 0,
-        className: sel ? "edge-sel" : undefined, interactionWidth: 18 };
+      const hl = !hover || busy ? null
+        : (n.key === hover || up!.has(n.key)) && up!.has(p) ? "hl-up"
+        : (p === hover || down!.has(p)) && down!.has(n.key) ? "hl-down" : "hl-dim";
+      return { id, source: p, target: n.key, selected: sel, reconnectable,
+        zIndex: sel ? 1000 : hl === "hl-up" || hl === "hl-down" ? 500 : 0,
+        className: [sel ? "edge-sel" : "", hl ?? ""].join(" ").trim() || undefined, interactionWidth: 18 };
     }),
   );
 
@@ -359,43 +375,37 @@ function Editor({ onSaved }: { onSaved: () => void }) {
       return;
     }
     setErrors([]);
-    update(key, { level });
+    update(key, { level, pos: null }); // lines up at the end of its new level
   };
-  /** Where in level `level`'s reading order (rows, then left to right) a genre dropped at x,y goes. */
-  const slotAt = (key: string, level: number, x: number, y: number): string[] => {
-    const band = lay.bands.find((b) => b.level === level);
-    const rowOf = (py: number) => (band ? Math.round((py - band.y - BAND_PAD) / ROW_H) : 0);
-    const others = draft.filter((n) => n.level === level && n.key !== key)
-      .map((n) => ({ key: n.key, p: lay.pos.get(n.key) ?? { x: 0, y: 0 } }))
-      .sort((a, b) => (rowOf(a.p.y) - rowOf(b.p.y)) || (a.p.x - b.p.x));
-    const row = band ? Math.max(0, Math.floor((y + NODE_H / 2 - band.y - BAND_PAD) / ROW_H)) : 0;
-    const cx = x + NODE_W / 2;
-    const at = others.filter((o) => rowOf(o.p.y) < row || (rowOf(o.p.y) === row && o.p.x + NODE_W / 2 < cx)).length;
-    const keys = others.map((o) => o.key);
-    keys.splice(at, 0, key);
-    return keys;
-  };
-  const currentOrder = (level: number) => draft.filter((n) => n.level === level)
-    .map((n) => ({ key: n.key, p: lay.pos.get(n.key) ?? { x: 0, y: 0 } }))
-    .sort((a, b) => (a.p.y - b.p.y) || (a.p.x - b.p.x)).map((o) => o.key);
+  /**
+   * Dropping a genre leaves it exactly where it was let go (gaps and all), with its neighbours
+   * where they had slid to. From then on every genre keeps a saved spot (`pos`), so nothing jumps
+   * around; "Auto-arrange" goes back to the automatic layout.
+   */
   const onDragStop = (id: string, x: number, y: number) => {
-    setDrag(null); // the node snaps to its band slot via the layout
+    setDrag(null);
     const n = byKey.get(id);
     if (!n) return;
     const level = levelAt(lay.bands, y + NODE_H / 2);
+    const rest = lay.pos.get(id);
+    if (level === n.level && rest && Math.hypot(rest.x - x, rest.y - y) < 8) return; // a nudge, not a move
     if (level !== n.level) {
       const why = levelProblem(byKey, id, level);
       if (why) return setErrors([why]);
     }
-    const keys = slotAt(id, level, x, y);
-    if (level === n.level && keys.join() === currentOrder(level).join()) return; // dropped back in place
     setErrors([]);
-    const order = new Map(keys.map((k, i) => [k, i]));
+    const moved = part(lay.pos, levelKeys(level, id), { x, y });
+    const spot = (p: XY, top: number): [number, number] => [Math.round(p.x), Math.max(0, Math.round(p.y - top))];
     setDraft((d) => d.map((m) => {
-      if (m.key === id) return { ...m, level, order: order.get(id)! };
-      return order.has(m.key) && m.order !== order.get(m.key) ? { ...m, order: order.get(m.key)! } : m;
+      if (m.key === id) return { ...m, level, pos: spot({ x, y }, bandTop(lay.bands, level)) };
+      const p = moved.get(m.key) ?? lay.pos.get(m.key);
+      if (!p) return m;
+      const pos = spot(p, bandTop(lay.bands, m.level));
+      return m.pos && m.pos[0] === pos[0] && m.pos[1] === pos[1] ? m : { ...m, pos };
     }));
   };
+  const arranged = draft.some((n) => n.pos);
+  const autoArrange = () => setDraft((d) => d.map((n) => (n.pos ? { ...n, pos: null } : n)));
 
   const save = async () => {
     if (local.length) {
@@ -463,6 +473,8 @@ function Editor({ onSaved }: { onSaved: () => void }) {
         />
         <button onClick={() => setAdding(true)}>+ Add genre</button>
         <ZoomBar />
+        <button disabled={!arranged} onClick={autoArrange}
+          title="Forget where genres were dragged to and lay the graph out automatically again">Auto-arrange</button>
         <span className="spacer" />
         {dirty && <span className="dirty">Unsaved changes</span>}
         {notice && <span className="notice">{notice}</span>}
@@ -486,6 +498,8 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             edges={rfEdges}
             nodeTypes={nodeTypes}
             onConnect={onConnect}
+            onNodeMouseEnter={(_, n) => setHover(n.id)}
+            onNodeMouseLeave={() => setHover(null)}
             onConnectStart={onConnectStart}
             onConnectEnd={onConnectEnd}
             onNodeClick={(_, n) => setSel(n.id)}
@@ -514,14 +528,14 @@ function Editor({ onSaved }: { onSaved: () => void }) {
               {lay.bands.map((b) => (
                 <div key={b.level} data-testid={`band-${b.level}`}
                   className={`band tint-${b.level % 7} ${dropLevel === b.level ? (dropProblem ? "drop-bad" : "drop-ok") : ""}`}
-                  style={{ transform: `translate(-80px, ${b.y}px)`, width: lay.width + 160, height: b.h }}>
+                  style={{ transform: `translate(${lay.minX - 80}px, ${b.y}px)`, width: lay.width + 160, height: b.h }}>
                   <span className="band-label">L{b.level} · {doc.group_prefix}{b.level}</span>
                 </div>
               ))}
               {drag && lastBand && (
                 <div data-testid="band-new"
                   className={`band band-new ${dropLevel === lastBand.level + 1 ? (dropProblem ? "drop-bad" : "drop-ok") : ""}`}
-                  style={{ transform: `translate(-80px, ${lastBand.y + lastBand.h}px)`, width: lay.width + 160, height: NEW_BAND_H }}>
+                  style={{ transform: `translate(${lay.minX - 80}px, ${lastBand.y + lastBand.h}px)`, width: lay.width + 160, height: NEW_BAND_H }}>
                   <span className="band-label">+ new level L{lastBand.level + 1}</span>
                 </div>
               )}
@@ -567,7 +581,8 @@ function Editor({ onSaved }: { onSaved: () => void }) {
           ) : (
             <div className="hint">
               <p>Click a genre to edit it.</p>
-              <p>Drag a genre into another band to change its level, or sideways to reorder it within its level.</p>
+              <p>Drag a genre anywhere inside its band to arrange it (gaps are fine; neighbours slide out of the way), or into another band to change its level. <b>Auto-arrange</b> undoes manual placement.</p>
+              <p>Hover a genre to light up its <span className="legend up">parents</span> and <span className="legend down">children</span>.</p>
               <p>Move around: drag empty space, scroll with two fingers, or hold <b>Space</b> and drag anywhere (even over genres). Pinch or ⌘-scroll to zoom.</p>
               <p>Drag from a genre's <b>out</b> port (bottom) to another genre's <b>in</b> port (top) to make the second one its child.</p>
               <p>Lines work like cables: pull a line out of a genre's <b>in</b> port (top) and drop it on another genre to re-plug it, or on empty space to unplug. Click a line first to grab its other end too, or press Delete to remove it.</p>
@@ -601,7 +616,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-const strip = (n: GNode) => ({ key: n.key, name: n.name, level: n.level, parents: n.parents, color: n.color ?? null, order: n.order ?? null });
+const strip = (n: GNode) => ({ key: n.key, name: n.name, level: n.level, parents: n.parents, color: n.color ?? null, pos: n.pos ?? null });
 
 function NodePanel(p: {
   node: GNode; all: GNode[]; byKey: Map<string, GNode>; counts?: { leaf: number; closure: number };

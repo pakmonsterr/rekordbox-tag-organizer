@@ -118,7 +118,7 @@ class GraphFile:
             if not isinstance(spec, dict):
                 probs.append((ln, f"node '{key}' must be a mapping"))
                 continue
-            unknown = set(spec) - {"name", "level", "parents", "rb_tag_id", "color", "order"}
+            unknown = set(spec) - {"name", "level", "parents", "rb_tag_id", "color", "pos"}
             if unknown:
                 probs.append((ln, f"node '{key}': unknown field(s) {sorted(unknown)}"))
             name = spec.get("name", key)
@@ -126,7 +126,7 @@ class GraphFile:
             parents = spec.get("parents") or []
             tag = spec.get("rb_tag_id")
             color = spec.get("color")
-            order = spec.get("order")
+            pos = spec.get("pos")
             if not isinstance(name, str):
                 probs.append((_line(spec, "name") or ln, f"node '{key}': name must be text"))
                 continue
@@ -139,11 +139,14 @@ class GraphFile:
             if color is not None and not isinstance(color, str):
                 probs.append((_line(spec, "color") or ln, f"node '{key}': color must be text like '#ff8800'"))
                 continue
-            if order is not None and (not isinstance(order, int) or isinstance(order, bool)):
-                probs.append((_line(spec, "order") or ln, f"node '{key}': order must be a whole number"))
-                continue
+            if pos is not None:
+                if (not isinstance(pos, list) or len(pos) != 2
+                        or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in pos)):
+                    probs.append((_line(spec, "pos") or ln, f"node '{key}': pos must be [x, y] numbers"))
+                    continue
+                pos = (round(pos[0]), round(pos[1]))
             nodes[key] = Node(key, name, level, tuple(parents),
-                              None if tag is None else str(tag), color, order)
+                              None if tag is None else str(tag), color, pos)
         if probs:
             raise GraphFileError(path, probs)
 
@@ -202,8 +205,8 @@ class GraphFile:
                     spec["rb_tag_id"] = n.rb_tag_id
                 if n.color:
                     spec["color"] = n.color
-                if n.order is not None:
-                    spec["order"] = n.order
+                if n.pos is not None:
+                    spec["pos"] = _flow(list(n.pos))
                 nodes[key] = spec
                 continue
             if spec.get("name", key) != n.name:
@@ -224,11 +227,12 @@ class GraphFile:
                     del spec["color"]
                 else:
                     spec["color"] = n.color
-            if spec.get("order") != n.order:
-                if n.order is None:
-                    del spec["order"]
+            cur_pos = spec.get("pos")
+            if (None if cur_pos is None else tuple(cur_pos)) != n.pos:
+                if n.pos is None:
+                    del spec["pos"]
                 else:
-                    spec["order"] = n.order
+                    spec["pos"] = _flow(list(n.pos), like=cur_pos)
 
     def dumps(self) -> str:
         self._sync_doc()

@@ -53,7 +53,7 @@ class NodeIn(BaseModel):
     level: int
     parents: list[str] = Field(default_factory=list)
     color: str | None = None
-    order: int | None = None
+    pos: list[float] | None = None  # UI-only [x, y]
 
 
 class GraphIn(BaseModel):
@@ -156,13 +156,21 @@ def _file_version(paths: Paths) -> str | None:
     return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if p.is_file() else None
 
 
+def _pos(p: list[float] | None) -> tuple[int, int] | None:
+    if p is None:
+        return None
+    if len(p) != 2:
+        raise HTTPException(422, {"error": "invalid graph", "problems": [{"node": None, "message": "pos must be [x, y]"}]})
+    return (round(p[0]), round(p[1]))
+
+
 def graph_json(g: Graph, version: str | None) -> dict:
     return {
         "version": version,
         "group_prefix": g.group_prefix,
         "managed_groups": {str(k): v for k, v in sorted(g.managed_groups.items())},
         "nodes": [{"key": n.key, "name": n.name, "level": n.level, "parents": list(n.parents),
-                   "rb_tag_id": n.rb_tag_id, "color": n.color, "order": n.order} for n in g.nodes.values()],
+                   "rb_tag_id": n.rb_tag_id, "color": n.color, "pos": list(n.pos) if n.pos else None} for n in g.nodes.values()],
     }
 
 
@@ -317,7 +325,8 @@ def create_app(st: AppState) -> FastAPI:
                                           "problems": [{"node": n.key, "message": f"key '{n.key}' listed twice"}]})
             keep = old.nodes[n.key].rb_tag_id if n.key in old.nodes else None
             nodes[n.key] = Node(n.key, n.name.strip(), n.level, tuple(n.parents), keep,
-                                n.color.lower() if n.color else None, n.order)
+                                n.color.lower() if n.color else None,
+                                _pos(n.pos))
         new = Graph(nodes, body.group_prefix or old.group_prefix, dict(old.managed_groups),
                     old.schema_version)
         try:
@@ -393,7 +402,8 @@ def create_app(st: AppState) -> FastAPI:
             if n.rb_tag_id is not None and n.rb_tag_id not in state.tags:
                 raise HTTPException(422, {"error": f"tag {n.rb_tag_id} does not exist"})
             nodes[n.key] = Node(n.key, n.name.strip(), n.level, tuple(n.parents), n.rb_tag_id,
-                                n.color.lower() if n.color else None, n.order)
+                                n.color.lower() if n.color else None,
+                                _pos(n.pos))
         g = Graph(nodes, body.group_prefix)
         try:
             sync.save_import(st.paths, g, overwrite=body.overwrite)
