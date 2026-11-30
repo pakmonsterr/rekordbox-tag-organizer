@@ -1,0 +1,111 @@
+"""Read access to the rekordbox library (P1.5). Writes arrive in P2.
+
+Safety rules enforced here (AGENTS.md, research §2b/§3):
+- The live library is never opened for reading. `read_live_state` copies
+  master.db + -wal/-shm into a private temp dir and reads the copy, because
+  even a read connection can checkpoint the WAL into master.db on close.
+- Reads always exclude soft-deleted rows (`rb_local_deleted = 1`).
+- `agentRegistry` is only queried by an explicit `registry_id`; it holds
+  account credentials.
+
+All SQL lives in the module-level constants below so tests can audit it.
+"""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+import sqlcipher3
+
+from .key import ResolvedKey, is_valid_key_format
+from .models import ROOT_PARENT, LibraryState, Tag, TagGroup, Track
+
+LIBRARY_FILES = ("master.db", "master.db-wal", "master.db-shm")
+
+SQL_GROUPS = (
+    "SELECT ID, Name, Seq FROM djmdMyTag "
+    "WHERE ParentID = 'root' AND COALESCE(rb_local_deleted, 0) = 0"
+)
+SQL_TAGS = (
+    "SELECT t.ID, t.Name, t.ParentID, t.Seq FROM djmdMyTag t "
+    "JOIN djmdMyTag g ON g.ID = t.ParentID "
+    "WHERE t.ParentID <> 'root' "
+    "AND COALESCE(t.rb_local_deleted, 0) = 0 AND COALESCE(g.rb_local_deleted, 0) = 0"
+)
+SQL_LINKS = (
+    "SELECT s.ContentID, s.MyTagID FROM djmdSongMyTag s "
+    "JOIN djmdMyTag t ON t.ID = s.MyTagID "
+    "JOIN djmdContent c ON c.ID = s.ContentID "
+    "WHERE COALESCE(s.rb_local_deleted, 0) = 0 "
+    "AND COALESCE(t.rb_local_deleted, 0) = 0 AND COALESCE(c.rb_local_deleted, 0) = 0"
+)
+SQL_TRACKS = (
+    "SELECT ID, Title, FolderPath FROM djmdContent WHERE COALESCE(rb_local_deleted, 0) = 0"
+)
+SQL_LOCAL_UPDATE_COUNT = "SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'"
+
+ALL_READ_SQL = (SQL_GROUPS, SQL_TAGS, SQL_LINKS, SQL_TRACKS, SQL_LOCAL_UPDATE_COUNT)
+
+
+def connect(db_path: Path, key: ResolvedKey, *, read_only: bool) -> sqlcipher3.Connection:
+    if not is_valid_key_format(key.value):
+        raise ValueError(f"invalid key format ({key.source})")
+    mode = "ro" if read_only else "rw"
+    conn = sqlcipher3.connect(f"file:{db_path}?mode={mode}", uri=True)
+    conn.execute(f"PRAGMA key = '{key.value}'")
+    return conn
+
+
+def read_state(db_path: Path, key: ResolvedKey) -> LibraryState:
+    """Read My Tag state from `db_path`, which must be a copy, never the live file."""
+    conn = connect(db_path, key, read_only=True)
+    try:
+        state = LibraryState()
+        for id_, name, seq in conn.execute(SQL_GROUPS):
+            state.groups[str(id_)] = TagGroup(str(id_), name, seq)
+        for id_, name, parent, seq in conn.execute(SQL_TAGS):
+            state.tags[str(id_)] = Tag(str(id_), name, str(parent), seq)
+        for content_id, tag_id in conn.execute(SQL_LINKS):
+            state.links.setdefault(str(content_id), set()).add(str(tag_id))
+        for id_, title, path in conn.execute(SQL_TRACKS):
+            state.tracks[str(id_)] = Track(str(id_), title, path)
+        row = conn.execute(SQL_LOCAL_UPDATE_COUNT).fetchone()
+        state.local_update_count = int(row[0]) if row and row[0] is not None else 0
+        return state
+    finally:
+        conn.close()
+
+
+@contextmanager
+def temp_copy(library_dir: Path) -> Iterator[Path]:
+    """Copy the library files into a private temp dir; yield the copied master.db."""
+    if not (library_dir / "master.db").is_file():
+        raise FileNotFoundError(library_dir / "master.db")
+    with tempfile.TemporaryDirectory(prefix="rkb-read-") as tmp:
+        tmp_path = Path(tmp)
+        for name in LIBRARY_FILES:
+            src = library_dir / name
+            if src.is_file():
+                shutil.copy2(src, tmp_path / name)
+        yield tmp_path / "master.db"
+
+
+def read_live_state(library_dir: Path, key: ResolvedKey) -> LibraryState:
+    """Read the live library safely (via a temp copy). Works while rekordbox runs."""
+    with temp_copy(library_dir) as copy:
+        return read_state(copy, key)
+
+
+__all__ = [
+    "ALL_READ_SQL",
+    "LIBRARY_FILES",
+    "ROOT_PARENT",
+    "connect",
+    "read_live_state",
+    "read_state",
+    "temp_copy",
+]
