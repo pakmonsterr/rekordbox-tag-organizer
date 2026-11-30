@@ -329,6 +329,38 @@ test.describe.serial("main path", () => {
     expect(y).toMatch(/kpop:\n\s+name: kpop\n\s+level: 1\n\s+parents: \[\]/);
   });
 
+  test("adding a parent drops the grandparent link it makes redundant", async ({ page, request }) => {
+    const H = { "X-RKB": "1" };
+    const g0 = await (await request.get("/api/graph")).json();
+    const put = async (nodes: unknown[]) => {
+      const v = (await (await request.get("/api/graph")).json()).version;
+      expect((await request.put("/api/graph", { headers: H, data: { version: v, nodes } })).status()).toBe(200);
+    };
+    // tech house one level lower, still directly under EDM
+    await put(g0.nodes.map((n: { key: string }) => (n.key === "tech-house" ? { ...n, level: 2, parents: ["edm"] } : n)));
+    await page.goto("/");
+    await expect(page.getByTestId("node-edm")).toBeVisible();
+    await page.getByRole("button", { name: "Fit View" }).click();
+    await page.waitForTimeout(500);
+    const chips = async () => {
+      await page.getByTestId("node-tech-house").click();
+      return (await page.locator(".chip").allTextContents()).map((c) => c.replace("×", "").trim());
+    };
+
+    // melodic bass (under EDM) → tech house: EDM's direct link goes away
+    await drag(page, page.locator('[data-testid="node-melodic-bass"] .port.out'), page.locator('[data-testid="node-tech-house"] .port.in'));
+    await expect(page.getByTestId("graph-info")).toContainText("Removed the direct link from EDM");
+    expect(await chips()).toEqual(["melodic bass"]);
+
+    // adding EDM back is a no-op: it's already implied through melodic bass
+    await page.getByLabel("Add parent").selectOption("edm");
+    await expect(page.getByTestId("graph-info")).toContainText("already sits under EDM through melodic bass");
+    expect(await chips()).toEqual(["melodic bass"]);
+
+    await page.getByRole("button", { name: "Discard" }).click();
+    await put(g0.nodes); // leave the graph as the next tests expect it
+  });
+
   test("P6.4 preview and commit to the copy", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: "Sync", exact: true }).click();

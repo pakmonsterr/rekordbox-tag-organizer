@@ -15,7 +15,7 @@ import {
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type GNode, type GraphDoc } from "../api";
-import { edgeProblem, levelProblem, normName, problems as localProblems, slugify } from "../graphlogic";
+import { addParent, edgeProblem, levelProblem, normName, problems as localProblems, slugify } from "../graphlogic";
 import { BAND_PAD, layout, levelAt, NEW_BAND_H, NODE_H, NODE_W, ROW_H, type Layout } from "../layout";
 import { Modal } from "./Modal";
 
@@ -96,6 +96,15 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   const [sel, setSel] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null); // e.g. "removed EDM: implied by house"
+  const name = (k: string) => draft.find((n) => n.key === k)?.name ?? k;
+  /** Tell the user about links dropped or skipped to keep a genre's parents minimal. */
+  const explain = (child: string, parent: string, r: { dropped: string[]; implied: string | null }) => {
+    if (r.implied) setInfo(`${name(child)} already sits under ${name(parent)} through ${name(r.implied)}, so no extra link was added.`);
+    else if (r.dropped.length)
+      setInfo(`${name(parent)} is now a parent of ${name(child)}. Removed the direct link from ${r.dropped.map(name).join(" and ")}: it's already implied through ${name(parent)}.`);
+    else setInfo(null);
+  };
   const [search, setSearch] = useState("");
   const [lay, setLay] = useState<Layout>({ pos: new Map(), bands: [], width: 0 });
   const [fitted, setFitted] = useState(false);
@@ -204,7 +213,9 @@ function Editor({ onSaved }: { onSaved: () => void }) {
       return;
     }
     setErrors([]);
-    update(child, { parents: [...byKey.get(child)!.parents, parent] });
+    const r = addParent(byKey, child, parent);
+    explain(child, parent, r);
+    if (!r.implied) update(child, { parents: r.parents });
   };
   const onConnect = (c: Connection) => {
     if (pullRef.current) return; // pulling a cable off an in port: handled in onConnectEnd
@@ -230,10 +241,12 @@ function Editor({ onSaved }: { onSaved: () => void }) {
       return;
     }
     setErrors([]);
+    const r = addParent(without, newC, newP);
+    explain(newC, newP, r);
     setDraft((d) => d.map((n) => {
       let parents = n.parents;
       if (n.key === oldC) parents = parents.filter((p) => p !== oldP);
-      if (n.key === newC) parents = [...parents, newP];
+      if (n.key === newC && !r.implied) parents = r.parents;
       return parents === n.parents ? n : { ...n, parents };
     }));
   };
@@ -456,6 +469,11 @@ function Editor({ onSaved }: { onSaved: () => void }) {
         <button disabled={!dirty} onClick={() => { setDraft(doc.nodes); setErrors([]); }}>Discard</button>
         <button className="primary" disabled={!dirty || saving} onClick={save}>Save</button>
       </div>
+      {info && (
+        <div className="info" role="status" data-testid="graph-info">
+          {info} <button className="small ghost" onClick={() => setInfo(null)}>OK</button>
+        </div>
+      )}
       {errors.length > 0 && (
         <div className="errors" role="alert" data-testid="graph-errors">
           {errors.map((e) => <div key={e}>{e}</div>)}

@@ -80,6 +80,8 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .zoombar button + button { border-left: 1px solid var(--line); }
 .zoombar .zoom-pct { min-width: 56px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .notice { color: var(--ok); font-size: 12px; }
+.info { padding: 8px 16px; background: var(--drop-ok); border-bottom: 1px solid var(--line); font-size: 13px; }
+.info button { margin-left: 8px; }
 .editor-body { flex: 1; display: flex; min-height: 0; }
 .canvas { flex: 1; min-width: 0; }
 .side { width: 290px; border-left: 1px solid var(--line); background: var(--panel); padding: 16px; overflow: auto; }

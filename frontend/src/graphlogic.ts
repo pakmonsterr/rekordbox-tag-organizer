@@ -38,6 +38,22 @@ export function edgeProblem(nodes: Map<string, GNode>, parent: string, child: st
   return null;
 }
 
+/**
+ * Parents `child` should have after adding `parent`, keeping the list minimal: any existing parent
+ * that is already an ancestor of the new one is dropped (house → tech house makes EDM → tech house
+ * redundant). If the new parent is itself already implied by an existing parent, `implied` names
+ * that parent and nothing changes.
+ */
+export function addParent(nodes: Map<string, GNode>, child: string, parent: string):
+  { parents: string[]; dropped: string[]; implied: string | null } {
+  const cur = nodes.get(child)?.parents ?? [];
+  const via = cur.find((p) => ancestors(nodes, p).has(parent)) ?? null;
+  if (via) return { parents: [...cur], dropped: [], implied: via };
+  const above = ancestors(nodes, parent);
+  const dropped = cur.filter((p) => above.has(p));
+  return { parents: [...cur.filter((p) => !above.has(p)), parent], dropped, implied: null };
+}
+
 /** Why `key` can't move to `level`, or null if it can (R-GRAPH-3). */
 export function levelProblem(nodes: Map<string, GNode>, key: string, level: number): string | null {
   const n = nodes.get(key);
