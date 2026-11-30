@@ -52,6 +52,7 @@ class NodeIn(BaseModel):
     name: str
     level: int
     parents: list[str] = Field(default_factory=list)
+    color: str | None = None
 
 
 class GraphIn(BaseModel):
@@ -160,7 +161,7 @@ def graph_json(g: Graph, version: str | None) -> dict:
         "group_prefix": g.group_prefix,
         "managed_groups": {str(k): v for k, v in sorted(g.managed_groups.items())},
         "nodes": [{"key": n.key, "name": n.name, "level": n.level, "parents": list(n.parents),
-                   "rb_tag_id": n.rb_tag_id} for n in g.nodes.values()],
+                   "rb_tag_id": n.rb_tag_id, "color": n.color} for n in g.nodes.values()],
     }
 
 
@@ -314,7 +315,8 @@ def create_app(st: AppState) -> FastAPI:
                 raise HTTPException(422, {"error": "invalid graph",
                                           "problems": [{"node": n.key, "message": f"key '{n.key}' listed twice"}]})
             keep = old.nodes[n.key].rb_tag_id if n.key in old.nodes else None
-            nodes[n.key] = Node(n.key, n.name.strip(), n.level, tuple(n.parents), keep)
+            nodes[n.key] = Node(n.key, n.name.strip(), n.level, tuple(n.parents), keep,
+                                n.color.lower() if n.color else None)
         new = Graph(nodes, body.group_prefix or old.group_prefix, dict(old.managed_groups),
                     old.schema_version)
         try:
@@ -389,7 +391,8 @@ def create_app(st: AppState) -> FastAPI:
         for n in body.nodes:
             if n.rb_tag_id is not None and n.rb_tag_id not in state.tags:
                 raise HTTPException(422, {"error": f"tag {n.rb_tag_id} does not exist"})
-            nodes[n.key] = Node(n.key, n.name.strip(), n.level, tuple(n.parents), n.rb_tag_id)
+            nodes[n.key] = Node(n.key, n.name.strip(), n.level, tuple(n.parents), n.rb_tag_id,
+                                n.color.lower() if n.color else None)
         g = Graph(nodes, body.group_prefix)
         try:
             sync.save_import(st.paths, g, overwrite=body.overwrite)

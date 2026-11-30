@@ -46,13 +46,13 @@ test.describe.serial("main path", () => {
     await expect(page.getByTestId("node-groove")).toBeVisible();
 
     // connect tech house (L1) → groove (L2) by dragging handles
-    const fit = () => page.getByRole("button", { name: "Fit View" }).click();
+    const fit = async () => { await page.getByRole("button", { name: "Fit View" }).click(); await page.waitForTimeout(500); };
     await fit();
     await drag(page, page.locator('[data-testid="node-tech-house"] .react-flow__handle-bottom'),
       page.locator('[data-testid="node-groove"] .react-flow__handle-top'));
     await fit();
     await page.getByTestId("node-groove").click();
-    await expect(page.getByTestId("node-panel")).toContainText("tech house");
+    await expect(page.locator(".chip")).toContainText(["tech house"]);
 
     // invalid: groove (L2) as a parent of EDM (L0) → level rule error, nothing changes
     await fit();
@@ -60,9 +60,17 @@ test.describe.serial("main path", () => {
       page.locator('[data-testid="node-edm"] .react-flow__handle-top'));
     await expect(page.getByTestId("graph-errors")).toContainText(/level rule|cycle/);
 
+    // color via the panel's hex field (same value the RGB picker sets)
+    await fit();
+    await page.getByTestId("node-groove").click();
+    await page.getByLabel("Color hex").fill("#3366ff");
+    await expect(page.getByTestId("node-groove")).toHaveCSS("background-color", "rgb(51, 102, 255)");
+    await expect(page.getByLabel("Color", { exact: true })).toHaveValue("#3366ff");
+
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Saved genres.yaml")).toBeVisible();
-    expect(yaml()).toMatch(/groove:\n\s+name: Groove\n\s+level: 2\n\s+parents: \[tech-house\]/);
+    expect(yaml()).toMatch(/groove:\n\s+name: Groove\n\s+level: 2\n\s+parents: \[tech-house\]\n\s+color: '#3366ff'/);
+    await expect(page.getByTestId("node-groove")).toHaveCSS("border-radius", "18px");
   });
 
   test("P6.4 preview and commit to the copy", async ({ page }) => {

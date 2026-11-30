@@ -81,7 +81,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .band.odd { background: var(--band-odd); }
 .band-label { position: absolute; left: 8px; top: 6px; font-size: 11px; color: var(--muted); }
 .genre {
-  width: 180px; height: 58px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+  width: 180px; height: 58px; padding: 8px 14px; border-radius: 18px; border: 1.5px solid var(--line);
   background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.06);
 }
 .genre.sel { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
@@ -89,6 +89,12 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .genre.bad { border-color: var(--bad); }
 .genre-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .genre-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.genre.colored .genre-meta { color: inherit; opacity: 0.75; }
+.genre.colored.hit { filter: brightness(1.1); }
+.react-flow__node-genre { border-radius: 18px; }
+.color-row { display: flex; align-items: center; gap: 6px; }
+.color-row input[type="color"] { width: 40px; height: 30px; padding: 2px; cursor: pointer; }
+.color-row .hex { width: 96px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
 .react-flow { --xy-background-color: transparent; --xy-controls-button-background-color: var(--panel); --xy-controls-button-background-color-hover: var(--bg); --xy-controls-button-color: var(--ink); --xy-controls-button-color-hover: var(--ink); --xy-controls-button-border-color: var(--line); --xy-edge-stroke: var(--muted); --xy-handle-background-color: var(--muted); }
 .react-flow__controls button { background: var(--panel); color: var(--ink); fill: var(--ink); border-color: var(--line); }
 .react-flow__controls button svg { fill: var(--ink); }

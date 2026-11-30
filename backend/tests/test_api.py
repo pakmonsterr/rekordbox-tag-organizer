@@ -301,3 +301,15 @@ def test_choices_are_stored_and_used(env: Env):
 def test_copy_is_never_busy(tmp_path: Path):
     st = api.AppState(Paths(tmp_path / "lib", tmp_path / "data"))
     assert st.busy() is False
+
+
+def test_graph_color(env: Env):
+    env.approve_and_import()
+    g = env.get("/api/graph").json()
+    nodes = [dict(n, color="#3366FF") if n["key"] == "kpop" else n for n in g["nodes"]]
+    r = env.put("/api/graph", json={"version": g["version"], "nodes": nodes})
+    assert r.status_code == 200
+    assert next(n for n in r.json()["nodes"] if n["key"] == "kpop")["color"] == "#3366ff"
+    assert "color: '#3366ff'" in env.paths.graph_file.read_text()
+    bad = [dict(n, color="blue") if n["key"] == "kpop" else n for n in r.json()["nodes"]]
+    assert env.put("/api/graph", json={"version": r.json()["version"], "nodes": bad}).status_code == 422

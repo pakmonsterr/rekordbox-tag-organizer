@@ -44,6 +44,7 @@ export function problems(list: GNode[]): Problem[] {
   const seen = new Map<string, string>();
   for (const n of list) {
     if (!n.name.trim()) out.push({ node: n.key, message: `'${n.key}': name is empty` });
+    if (n.color && !/^#[0-9a-fA-F]{6}$/.test(n.color)) out.push({ node: n.key, message: `'${n.name}': color must look like #ff8800` });
     if (!Number.isInteger(n.level) || n.level < 0) out.push({ node: n.key, message: `'${n.name}': level must be ≥ 0` });
     const nn = normName(n.name);
     if (seen.has(nn)) out.push({ node: n.key, message: `duplicate name '${n.name}'` });

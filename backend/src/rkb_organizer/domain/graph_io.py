@@ -118,13 +118,14 @@ class GraphFile:
             if not isinstance(spec, dict):
                 probs.append((ln, f"node '{key}' must be a mapping"))
                 continue
-            unknown = set(spec) - {"name", "level", "parents", "rb_tag_id"}
+            unknown = set(spec) - {"name", "level", "parents", "rb_tag_id", "color"}
             if unknown:
                 probs.append((ln, f"node '{key}': unknown field(s) {sorted(unknown)}"))
             name = spec.get("name", key)
             level = spec.get("level")
             parents = spec.get("parents") or []
             tag = spec.get("rb_tag_id")
+            color = spec.get("color")
             if not isinstance(name, str):
                 probs.append((_line(spec, "name") or ln, f"node '{key}': name must be text"))
                 continue
@@ -134,8 +135,11 @@ class GraphFile:
             if not isinstance(parents, list) or not all(isinstance(p, str) for p in parents):
                 probs.append((_line(spec, "parents") or ln, f"node '{key}': parents must be a list of keys"))
                 continue
+            if color is not None and not isinstance(color, str):
+                probs.append((_line(spec, "color") or ln, f"node '{key}': color must be text like '#ff8800'"))
+                continue
             nodes[key] = Node(key, name, level, tuple(parents),
-                              None if tag is None else str(tag))
+                              None if tag is None else str(tag), color)
         if probs:
             raise GraphFileError(path, probs)
 
@@ -192,6 +196,8 @@ class GraphFile:
                 spec["parents"] = _flow(n.parents)
                 if n.rb_tag_id:
                     spec["rb_tag_id"] = n.rb_tag_id
+                if n.color:
+                    spec["color"] = n.color
                 nodes[key] = spec
                 continue
             if spec.get("name", key) != n.name:
@@ -207,6 +213,11 @@ class GraphFile:
                     spec["rb_tag_id"] = None
                 else:
                     spec["rb_tag_id"] = n.rb_tag_id
+            if spec.get("color") != n.color:
+                if n.color is None:
+                    del spec["color"]
+                else:
+                    spec["color"] = n.color
 
     def dumps(self) -> str:
         self._sync_doc()

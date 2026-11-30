@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
 KEY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 class GraphError(ValueError):
@@ -34,6 +35,7 @@ class Node:
     level: int
     parents: tuple[str, ...] = ()
     rb_tag_id: str | None = None
+    color: str | None = None   # UI-only display color "#rrggbb"; never sent to rekordbox
 
 
 def norm_name(name: str) -> str:
@@ -162,6 +164,8 @@ class Graph:
                 out.append((n.key, f"'{n.key}': name is empty"))
             if not isinstance(n.level, int) or isinstance(n.level, bool) or n.level < 0:
                 out.append((n.key, f"'{n.key}': level must be a whole number ≥ 0"))
+            if n.color is not None and not COLOR_RE.match(n.color):
+                out.append((n.key, f"'{n.name}': color must look like #ff8800"))
             nn = norm_name(n.name)
             if nn in seen:
                 out.append((n.key, f"duplicate name '{n.name}' (also '{seen[nn]}')"))
@@ -224,6 +228,11 @@ class Graph:
     def set_level(self, key: str, level: int) -> None:
         c = self.copy()
         c.nodes[key] = replace(c.nodes[key], level=level)
+        self._commit(c)
+
+    def set_color(self, key: str, color: str | None) -> None:
+        c = self.copy()
+        c.nodes[key] = replace(c.nodes[key], color=color.lower() if color else None)
         self._commit(c)
 
     def set_rb_tag_id(self, key: str, tag_id: str | None) -> None:

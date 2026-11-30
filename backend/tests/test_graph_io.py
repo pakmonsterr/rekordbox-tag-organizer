@@ -106,3 +106,20 @@ def test_invalid_file_gives_line_numbered_error(text, line, fragment):
     else:
         assert all(ln is None or ln > 0 for ln, _ in probs)
     assert str(e.value).startswith("genres.yaml")
+
+
+def test_color_round_trip_and_removal():
+    gf = GraphFile.loads(HAND)
+    gf.graph.set_color("house", "#FF8800")
+    out = gf.dumps()
+    assert "    color: '#ff8800'\n" in out
+    assert GraphFile.loads(out).graph.nodes["house"].color == "#ff8800"
+    gf2 = GraphFile.loads(out)
+    gf2.graph.set_color("house", None)
+    assert gf2.dumps() == HAND
+
+
+def test_bad_color_rejected():
+    bad = HAND.replace("    name: House\n", "    name: House\n    color: orange\n")
+    with pytest.raises(GraphFileError, match="color must look like"):
+        GraphFile.loads(bad)

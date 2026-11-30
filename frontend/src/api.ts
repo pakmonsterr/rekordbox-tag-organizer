@@ -1,6 +1,9 @@
 // Thin client for the backend (design §8). Mutating calls carry X-RKB: 1.
 
-export type GNode = { key: string; name: string; level: number; parents: string[]; rb_tag_id: string | null };
+export type GNode = {
+  key: string; name: string; level: number; parents: string[]; rb_tag_id: string | null;
+  color?: string | null; // UI-only "#rrggbb"
+};
 export type GraphDoc = {
   version: string | null;
   group_prefix: string;

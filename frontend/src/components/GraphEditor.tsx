@@ -23,8 +23,12 @@ type GenreNode = Node<GenreData, "genre">;
 
 function GenreBox({ data, selected }: NodeProps<GenreNode>) {
   const { node, counts, hit, bad } = data;
+  const style = node.color
+    ? { background: node.color, borderColor: shade(node.color, -0.25), color: readableOn(node.color) }
+    : undefined;
   return (
-    <div className={`genre ${selected ? "sel" : ""} ${hit ? "hit" : ""} ${bad ? "bad" : ""}`} data-testid={`node-${node.key}`}>
+    <div className={`genre ${node.color ? "colored" : ""} ${selected ? "sel" : ""} ${hit ? "hit" : ""} ${bad ? "bad" : ""}`}
+      style={style} data-testid={`node-${node.key}`}>
       <Handle type="target" position={Position.Top} />
       <div className="genre-name">{node.name}</div>
       <div className="genre-meta">
@@ -35,6 +39,19 @@ function GenreBox({ data, selected }: NodeProps<GenreNode>) {
   );
 }
 const nodeTypes = { genre: GenreBox };
+
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** Black or white text, whichever reads better on `hex` (WCAG relative luminance). */
+function readableOn(hex: string): string {
+  const [r, g, b] = rgb(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? "#111114" : "#ffffff";
+}
+function shade(hex: string, amt: number): string {
+  return "#" + rgb(hex).map((v) => Math.round(Math.min(255, Math.max(0, v + v * amt))).toString(16).padStart(2, "0")).join("");
+}
 
 export function GraphEditor(props: { onSaved: () => void }) {
   return (
@@ -225,6 +242,7 @@ function Editor({ onSaved }: { onSaved: () => void }) {
             <NodePanel key={s.key} node={s} all={draft} byKey={byKey} counts={doc.counts?.[s.key]}
               onRename={(name) => update(s.key, { name })}
               onLevel={(level) => update(s.key, { level })}
+              onColor={(color) => update(s.key, { color })}
               onAddParent={(p) => connect(p, s.key)}
               onRemoveParent={(p) => update(s.key, { parents: s.parents.filter((x) => x !== p) })}
               onDelete={() => askDelete(s)} />
@@ -262,11 +280,12 @@ function Editor({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-const strip = (n: GNode) => ({ key: n.key, name: n.name, level: n.level, parents: n.parents });
+const strip = (n: GNode) => ({ key: n.key, name: n.name, level: n.level, parents: n.parents, color: n.color ?? null });
 
 function NodePanel(p: {
   node: GNode; all: GNode[]; byKey: Map<string, GNode>; counts?: { leaf: number; closure: number };
-  onRename: (s: string) => void; onLevel: (l: number) => void; onAddParent: (k: string) => void;
+  onRename: (s: string) => void; onLevel: (l: number) => void; onColor: (c: string | null) => void;
+  onAddParent: (k: string) => void;
   onRemoveParent: (k: string) => void; onDelete: () => void;
 }) {
   const { node } = p;
@@ -279,6 +298,16 @@ function NodePanel(p: {
         <input aria-label="Level" type="number" min={0} value={node.level}
           onChange={(e) => p.onLevel(Math.max(0, parseInt(e.target.value || "0", 10)))} />
       </label>
+      <div className="field">
+        <span>Color</span>
+        <div className="color-row">
+          <input type="color" aria-label="Color" value={node.color ?? "#8a8a93"}
+            onChange={(e) => p.onColor(e.target.value)} />
+          <HexInput value={node.color ?? null} onChange={p.onColor} />
+          {node.color && <button className="small" onClick={() => p.onColor(null)}>Reset</button>}
+        </div>
+        <div className="muted small">Only shown in this app; rekordbox tags have no color.</div>
+      </div>
       <div className="field">
         <span>Parents</span>
         <div className="chips">
@@ -305,6 +334,20 @@ function NodePanel(p: {
         <div className="muted">{node.rb_tag_id ? `tag ${node.rb_tag_id}` : "created at next sync"}</div></div>
       <button className="danger" onClick={p.onDelete}>Delete genre</button>
     </div>
+  );
+}
+
+function HexInput({ value, onChange }: { value: string | null; onChange: (c: string | null) => void }) {
+  const [text, setText] = useState(value ?? "");
+  useEffect(() => setText(value ?? ""), [value]);
+  return (
+    <input aria-label="Color hex" className="hex" placeholder="default" value={text}
+      onChange={(e) => {
+        const v = e.target.value.trim();
+        setText(v);
+        if (!v) onChange(null);
+        else if (/^#?[0-9a-fA-F]{6}$/.test(v)) onChange((v.startsWith("#") ? v : `#${v}`).toLowerCase());
+      }} />
   );
 }
 
