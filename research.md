@@ -83,7 +83,9 @@ The `~/Library/Pioneer/rekordbox/` folder listing is a weak extra signal (new fi
 
 - **HIGH (observed with rekordbox 6.8.8 open, 2026-11-29):** processes from the app bundle: `rekordbox` (main), `rekordboxAgent` (+ Electron helpers), `PSvNFSd`, `PSvLinkSysMgr`, all under `/Applications/rekordbox 6/rekordbox.app/`. Also a separate updater, `Upmgr rekordbox` (from `~/Library/Application Support/Pioneer/rekordbox6/`), plus an `open -W` of an installer pkg, which suggests an update was pending or running.
 - **Rule for R-SAFE-1:** treat the library as busy if **any process whose executable path is inside `/Applications/rekordbox */rekordbox.app/`** is running, not just `pgrep -x rekordbox`. Also check whether `rekordboxAgent` keeps running after the main app quits (P1.6). If it does and holds the database open, we need to decide whether to wait for it or ask the owner to quit it.
-- Confirm the rekordbox 7 process names the same way (P1.6).
+- **HIGH (P1.6, rekordbox 6.8.8):** on a graceful quit, the main app, `rekordboxAgent` + helpers, `PSvNFSd` and `PSvLinkSysMgr` all exit within ~6 s. The agent does **not** linger. 10 s after quit, nothing is left.
+- **HIGH (P1.6):** after a clean quit, rekordbox checkpoints the WAL and removes `master.db-wal` and `master.db-shm`. So when rekordbox is closed cleanly, `master.db` alone is the full library. A leftover `-wal` while nothing is running means an unclean exit (crash, force quit). The write path should then take extra care: back up all three files and let SQLCipher recover on open.
+- rekordbox 7 process names not checked (the owner currently runs 6 only; OQ-24). The bundle-path rule matches `/Applications/rekordbox 7/…` by construction (unit-tested).
 - **MED:** a crashed rekordbox can leave the WAL un-checkpointed. Opening the database with SQLCipher (rekordbox not running) and checkpointing first is the safe pattern. Confirm pyrekordbox handles this.
 
 ## 6. Prior incidents on this machine

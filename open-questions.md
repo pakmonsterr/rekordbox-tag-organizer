@@ -9,6 +9,8 @@ Answer inline under each question, then change its status.
 
 ## OPEN
 
+**OQ-24 — Which rekordbox is primary?** The spec says rekordbox 7 is primary and 6 is still used, but on 2026-11-29 you said you only run 6.8.8. Is 6.8.8 now your main (or only) version, and should 7 stay a supported target? *Default until answered: test against 6.8.8 first; keep 7 in the compatibility check; ask you to run the rekordbox 7 human checks (P2.4) only if you still use it.*
+
 **OQ-18 — Key fallback if the universal key fails.** If the known key (OQ-02) doesn't decrypt your library, the only proven fallback is Frida extraction, which needs **System Integrity Protection (SIP) turned off** temporarily. *Default: the app never does this itself. It goes read-only, links to instructions, and you decide whether to do the extraction by hand.* Only matters if the key stops working (it worked on 2026-11-29).
 
 **OQ-19 — The old "Genre" group after import.** Once its tags move into `Genre L0…Ln`, the original `Genre` group will be empty. *Default: the app offers, once, to delete that empty group (in the sync preview, unticked by default). Otherwise it leaves it alone.*

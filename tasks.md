@@ -31,7 +31,7 @@ Goal: Python can open a copy of the library and read My Tags through our own ada
 - [x] P1.3 — 2026-11-29: `rb/key.py`; 9 tests pass; universal key = pyrekordbox's built-in key (hash-verified against the relocator's).
 - [x] P1.4 — 2026-11-29: **raw sqlcipher3** chosen (pyrekordbox checkpoints the WAL on close, hard-deletes, rewrites masterPlaylists6.xml). All reads go through a temp copy. See research §2.
 - [x] P1.5 — 2026-11-29: `rb/adapter.py`; counts match (4 groups, 30 Genre tags, 44 live tags, 185 links, 158 tagged tracks, 967 tracks); reading leaves source files byte-identical.
-- [ ] P1.6 — 2026-11-29: automated part done (21 tests pass; live check finds 9 rekordbox-6 processes incl. updater and installer). **Waiting on the human check.**
+- [x] P1.6 — 2026-11-29: 21 tests pass. Live check on rekordbox **6.8.8** (the owner isn't running 7): running → 7 processes detected (exit 1); graceful quit → all bundle processes, the agent included, gone within ~6 s → "NOT running" (exit 0); reopen → detected; quit → free. After a clean quit, `-wal`/`-shm` are removed (WAL checkpointed into `master.db`). Not checked: rekordbox 7 process names (OQ-24).
 
 - [ ] **P1.1 Toolchain + repo.** `brew install uv`; `git init`; `.gitignore` (fixtures/live-copy, `*.db*`, `.venv`, `node_modules`, data dir); `uv init backend` (Python 3.11); pin deps exactly: pyrekordbox, sqlcipher3 (or sqlcipher3-binary), fastapi, uvicorn, ruamel.yaml, psutil, pytest, hypothesis.
   **[AUTO]** `uv run python -c "import pyrekordbox, sqlcipher3, fastapi"` succeeds; `git status` is clean after the first commit.
