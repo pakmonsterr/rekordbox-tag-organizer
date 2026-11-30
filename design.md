@@ -108,8 +108,8 @@ Tags inside a managed group that aren't in the graph are **unknown genres** (R-S
 
 - Reads always filter `rb_local_deleted = 0`, for groups, tags and links.
 - New tag: `ID` = a random uint32 not already used (as a string), new `UUID` v4, `Attribute = 0`, `ParentID = <level group ID>`, `Seq` per OQ-13. New group: `Attribute = 1`, `ParentID = 'root'`.
-- Delete = soft delete (`rb_local_deleted = 1`) unless P2.4 shows otherwise.
-- Every row written: increment `agentRegistry['localUpdateCount'].int_1`, set `rb_local_usn` to the new value, set `updated_at` = now (and `created_at` on insert).
+- Delete = soft delete (`rb_local_deleted = 1`). Confirmed in P2.4 on rekordbox 6.8.8.
+- Every row written: increment `agentRegistry['localUpdateCount'].int_1`, set `rb_local_usn` to the new value, set `updated_at` = now (and `created_at` on insert). Timestamps are written as `YYYY-MM-DD HH:MM:SS.mmm +00:00` in UTC. Links get `TrackNo = NULL`. All of this was confirmed against rekordbox 6.8.8 in P2.4. rekordbox 7 is unverified (OQ-24).
 - Never read `agentRegistry` except for specific `registry_id`s. It holds credentials.
 
 ## 4. Sync algorithm
