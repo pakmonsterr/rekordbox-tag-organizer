@@ -14,6 +14,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("check-processes", help="list running rekordbox processes (exit 1 if any)")
 
+    cp = sub.add_parser("compat", help="compatibility check against the approved baseline")
+    cp.add_argument("--approve", action="store_true", help="approve the current fingerprint")
+
     pr = sub.add_parser("probe", help="P2.4 live write round-trip (ZZ Test / ZZ Probe)")
     psub = pr.add_subparsers(dest="probe_cmd", required=True)
     t = psub.add_parser("tracks", help="search tracks by title")
@@ -27,6 +30,26 @@ def build_parser() -> argparse.ArgumentParser:
     r = psub.add_parser("restore", help="restore the backup taken before 'probe write'")
     r.add_argument("--yes", action="store_true")
     return parser
+
+
+def cmd_compat(args) -> int:
+    from .config import load_paths
+    from .safety import compat
+
+    paths = load_paths()
+    st = compat.check(paths.library_dir, paths.compat_baseline)
+    fp = st.fingerprint
+    for app, ver in fp.app_versions.items():
+        print(f"{app:11} {ver or 'not installed'}")
+    print(f"pyrekordbox {fp.pyrekordbox_version}")
+    print(f"decrypts    {fp.decrypt_ok} (key: {fp.key_source})")
+    print(f"schema      {(fp.schema_hash or '-')[:16]}…")
+    print(f"status      {'WRITABLE' if st.writable else 'READ-ONLY'}: {st.reason}")
+    if args.approve:
+        compat.approve(fp, paths.compat_baseline)
+        print(f"approved -> {paths.compat_baseline}")
+        return 0
+    return 0 if st.writable else 1
 
 
 def cmd_probe(args) -> int:
@@ -88,6 +111,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_check_processes()
     if args.command == "probe":
         return cmd_probe(args)
+    if args.command == "compat":
+        return cmd_compat(args)
     return 0
 
 
