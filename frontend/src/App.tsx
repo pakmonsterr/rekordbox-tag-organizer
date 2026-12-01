@@ -3,13 +3,13 @@ import { api, type Status } from "./api";
 import { GraphEditor } from "./components/GraphEditor";
 import { HistoryPage } from "./components/HistoryPage";
 import { ImportWizard } from "./components/ImportWizard";
-import { BubblesMock, FocusMock, RingsMock } from "./components/Mockups";
+import { GenreEditor } from "./components/GenreEditor";
 import { StatusBanner } from "./components/StatusBanner";
 import { SyncPage } from "./components/SyncPage";
 import { applyTheme, savedTheme, type Theme } from "./theme";
 
-type Tab = "graph" | "sync" | "history" | "bubbles" | "rings" | "focus";
-const LABEL: Record<Tab, string> = { graph: "Genres", sync: "Sync", history: "History", bubbles: "Bubbles", rings: "Rings", focus: "Focus" };
+type Tab = "graph" | "rows" | "sync" | "history";
+const LABEL: Record<Tab, string> = { graph: "Genres", rows: "Rows (old)", sync: "Sync", history: "History" };
 
 export function App() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -44,12 +44,9 @@ export function App() {
         <h1>rkb organizer</h1>
         {status?.graph_exists && (
           <nav>
-            {(["graph", "sync", "history"] as Tab[]).map((t) => (
-              <button key={t} className={tab === t ? "tab on" : "tab"} onClick={() => setTab(t)}>{LABEL[t]}</button>
-            ))}
-            <span className="nav-sep" title="Mockups of other ways to draw the graph">mockups</span>
-            {(["bubbles", "rings", "focus"] as Tab[]).map((t) => (
-              <button key={t} className={tab === t ? "tab on mock-tab" : "tab mock-tab"} onClick={() => setTab(t)}>{LABEL[t]}</button>
+            {(["graph", "rows", "sync", "history"] as Tab[]).map((t) => (
+              <button key={t} className={tab === t ? "tab on" : "tab"} onClick={() => setTab(t)}
+                title={t === "rows" ? "The previous editor, with levels as rows. Kept for now." : undefined}>{LABEL[t]}</button>
             ))}
           </nav>
         )}
@@ -65,13 +62,9 @@ export function App() {
         {!status ? null : !status.graph_exists ? (
           <ImportWizard onDone={bump} />
         ) : tab === "graph" ? (
+          <GenreEditor key={gen} onSaved={refresh} />
+        ) : tab === "rows" ? (
           <GraphEditor key={gen} onSaved={refresh} />
-        ) : tab === "bubbles" ? (
-          <BubblesMock key={gen} />
-        ) : tab === "rings" ? (
-          <RingsMock key={gen} />
-        ) : tab === "focus" ? (
-          <FocusMock key={gen} />
         ) : tab === "sync" ? (
           <SyncPage key={gen} onSynced={refresh} />
         ) : (

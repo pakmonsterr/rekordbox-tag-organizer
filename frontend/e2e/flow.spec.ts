@@ -24,6 +24,12 @@ async function dragTo(page: Page, node: Locator, band: Locator, where: "middle" 
   await page.mouse.up();
 }
 
+/** The previous editor (levels as rows) now lives under "Rows (old)". */
+async function openRows(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Rows (old)" }).click();
+}
+
 async function focus(page: Page, name: string) {
   const s = page.getByPlaceholder("Search genres…");
   await s.fill(name);
@@ -48,7 +54,7 @@ test.describe.serial("main path", () => {
   });
 
   test("P6.2 graph editor: add, connect, invalid edge, save", async ({ page }) => {
-    await page.goto("/");
+    await openRows(page);
     await expect(page.getByTestId("node-edm")).toBeVisible();
     await page.getByRole("button", { name: "+ Add genre" }).click();
     await page.getByLabel("New genre name").fill("Groove");
@@ -118,7 +124,7 @@ test.describe.serial("main path", () => {
   });
 
   test("panning when zoomed in: scroll, drag empty space, Space+drag over a genre", async ({ page }) => {
-    await page.goto("/");
+    await openRows(page);
     await expect(page.getByTestId("node-edm")).toBeVisible();
     await page.waitForTimeout(800);
     const vp = () => page.evaluate(() => {
@@ -166,7 +172,7 @@ test.describe.serial("main path", () => {
   });
 
   test("cables: unplug, re-plug either end, select + Delete", async ({ page }) => {
-    await page.goto("/");
+    await openRows(page);
     await expect(page.getByTestId("node-edm")).toBeVisible();
     const fit = async () => { await page.getByRole("button", { name: "Fit View" }).click(); await page.waitForTimeout(500); };
     const end = (edge: string, which: "source" | "target") =>
@@ -238,7 +244,7 @@ test.describe.serial("main path", () => {
   });
 
   test("drag without flicker, pull cables out of in ports, reorder sideways", async ({ page }) => {
-    await page.goto("/");
+    await openRows(page);
     await expect(page.getByTestId("node-edm")).toBeVisible();
     const fit = async () => { await page.getByRole("button", { name: "Fit View" }).click(); await page.waitForTimeout(500); };
     const parentsOf = async (key: string) => {
@@ -368,7 +374,7 @@ test.describe.serial("main path", () => {
   });
 
   test("level bands can be dragged out on all four sides", async ({ page }) => {
-    await page.goto("/");
+    await openRows(page);
     await expect(page.getByTestId("node-edm")).toBeVisible();
     await page.getByRole("button", { name: "Fit View" }).click();
     await page.waitForTimeout(500);
@@ -409,7 +415,7 @@ test.describe.serial("main path", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => /\nbands:\n  1: \{top: \d+, bottom: \d+, left: \d+\}\n/.test(yaml())).toBe(true);
     const h1 = (await bb("band-1")).height;
-    await page.reload();
+    await openRows(page);
     await expect(page.getByTestId("node-edm")).toBeVisible();
     await page.getByRole("button", { name: "Fit View" }).click();
     await page.waitForTimeout(500);
@@ -430,7 +436,7 @@ test.describe.serial("main path", () => {
     };
     // tech house one level lower, still directly under EDM
     await put(g0.nodes.map((n: { key: string }) => (n.key === "tech-house" ? { ...n, level: 2, parents: ["edm"] } : n)));
-    await page.goto("/");
+    await openRows(page);
     await expect(page.getByTestId("node-edm")).toBeVisible();
     await page.getByRole("button", { name: "Fit View" }).click();
     await page.waitForTimeout(500);
@@ -453,36 +459,105 @@ test.describe.serial("main path", () => {
     await put(g0.nodes); // leave the graph as the next tests expect it
   });
 
-  test("layout mockups: bubbles sized by level, rings, focus", async ({ page, request }) => {
+  test("genre editor: bubbles sized by level, link by knob, unlink, focus, save keeps rows layout", async ({ page, request }) => {
+    type N = { key: string; name: string; level: number; parents: string[] };
     const g = await (await request.get("/api/graph")).json();
-    const n = g.nodes.length;
+    const nodes: N[] = g.nodes;
+    const by = new Map(nodes.map((n) => [n.key, n]));
+    const anc = (k: string): Set<string> => {
+      const out = new Set<string>(), st = [...by.get(k)!.parents];
+      while (st.length) { const p = st.pop()!; if (!out.has(p)) { out.add(p); st.push(...by.get(p)!.parents); } }
+      return out;
+    };
     const before = yaml();
+    const pickGenre = async (name: string) => {
+      await page.getByTestId("genre-search").fill(name);
+      await page.getByTestId("genre-search").press("Enter");
+      await page.getByTestId("genre-search").fill("");
+      await page.waitForTimeout(300);
+    };
     await page.goto("/");
-    await page.getByRole("button", { name: "Bubbles", exact: true }).click();
-    await expect(page.locator('[data-testid^="bubble-"]')).toHaveCount(n);
-    const r = (k: string) => page.getByTestId(`bubble-${k}`).locator("circle").getAttribute("r").then(Number);
-    const byLevel = (l: number) => g.nodes.find((x: { level: number }) => x.level === l).key;
-    const maxL = Math.max(...g.nodes.map((x: { level: number }) => x.level));
-    expect(await r(byLevel(0))).toBeGreaterThan(await r(byLevel(1)));
-    expect(await r(byLevel(maxL))).toBe(22);
-    await page.getByTestId("extra-level").check();
-    await expect(page.getByTestId("size-legend").locator("span")).toHaveCount(maxL + 2);
-    await expect.poll(() => r(byLevel(maxL))).toBeGreaterThan(22); // the new level takes the smallest size
-    // hover lights up parents and children
-    const mid = g.nodes.find((x: { level: number; parents: string[] }) => x.level === 1 && x.parents.length);
-    await page.getByTestId(`bubble-${mid.key}`).hover();
-    await expect(page.getByTestId(`bubble-${mid.parents[0]}`)).toHaveClass(/hl-up/);
+    await expect(page.getByTestId("canvas-bubbles")).toBeVisible();
+    await expect(page.locator('[data-testid^="bubble-"]')).toHaveCount(nodes.length);
+    const r = (k: string) => page.getByTestId(`bubble-${k}`).locator("circle").last().getAttribute("r").then(Number);
+    const maxL = Math.max(...nodes.map((n) => n.level));
+    const at = (l: number) => nodes.filter((n) => n.level === l);
+    expect(await r(at(0)[0].key)).toBe(72);
+    expect(await r(at(maxL)[0].key)).toBe(22);
+    expect(await r(at(1)[0].key)).toBeLessThan(72);
 
-    await page.getByRole("button", { name: "Rings", exact: true }).click();
-    await expect(page.locator('[data-testid^="ring-"]')).toHaveCount(n);
+    // a level-2 genre and a level-1 genre that aren't related yet
+    let child: N | undefined, parent: N | undefined;
+    for (const c of nodes.filter((x) => x.level > 0 && at(x.level).length > 1)) {
+      const p = nodes.find((x) => x.level < c.level && !anc(c.key).has(x.key));
+      if (p) { child = c; parent = p; break; }
+    }
+    expect(child && parent).toBeTruthy();
+    const center = async (k: string) => { const b = (await page.getByTestId(`bubble-${k}`).locator("circle").last().boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    await page.getByTestId("genre-search").fill(child!.name);
+    await page.getByTestId("genre-search").press("Enter");
+    await expect(page.getByTestId("family")).toContainText(child!.name);
+    await expect(page.getByLabel("Name")).toHaveValue(child!.name);
+    await page.getByTestId("genre-search").fill("");
+    await page.waitForTimeout(300);
+    // drag the + knob onto the level-1 genre: the higher level becomes the parent
+    const kb = (await page.getByTestId("link-knob").boundingBox())!;
+    const to = await center(parent!.key);
+    await page.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 12 });
+    await page.mouse.up();
+    await expect(page.getByTestId("graph-info")).toContainText(`${parent!.name} is now a parent of ${child!.name}`);
+    await expect(page.getByTestId(`link-${parent!.key}-${child!.key}`)).toHaveCount(1);
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
+    // click the new line, then unlink it
+    await page.getByTestId(`link-${parent!.key}-${child!.key}`).dispatchEvent("click");
+    await expect(page.getByTestId("edge-tip")).toContainText(`${parent!.name} → ${child!.name}`);
+    await page.getByTestId("edge-unlink").click();
+    await expect(page.getByTestId(`link-${parent!.key}-${child!.key}`)).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Focus", exact: true }).click();
-    await page.getByTestId("focus-search").fill(mid.name);
-    await page.getByTestId("focus-search").press("Enter");
-    await expect(page.getByText(`Showing ${mid.name}`)).toBeVisible();
-    await page.getByTestId(`focus-${mid.parents[0]}`).click();
-    await expect(page.getByText(new RegExp(`Showing ${g.nodes.find((x: { key: string }) => x.key === mid.parents[0]).name}`))).toBeVisible();
-    expect(yaml()).toBe(before); // read-only
+    // two genres on the same level can't be linked
+    const same = at(child!.level).find((x) => x.key !== child!.key)!;
+    await pickGenre(by.get(child!.key)!.name);
+    const kb2 = (await page.getByTestId("link-knob").boundingBox())!;
+    const to2 = await center(same.key);
+    await page.mouse.move(kb2.x + kb2.width / 2, kb2.y + kb2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to2.x, to2.y, { steps: 12 });
+    await page.mouse.up();
+    await expect(page.getByTestId("graph-errors")).toContainText(`are both L${child!.level}`);
+
+    // hover lights up the parents
+    const withParent = at(1).find((x) => x.parents.length)!;
+    await page.getByTestId(`bubble-${withParent.key}`).hover();
+    await expect(page.getByTestId(`bubble-${withParent.parents[0]}`)).toHaveClass(/hl-up/);
+
+    // focus view: click a genre to move there
+    await pickGenre(by.get(withParent.key)!.name);
+    await page.getByTestId("mode-focus").click();
+    await expect(page.getByTestId(`focus-${withParent.key}`)).toHaveClass(/self/);
+    await page.getByTestId(`focus-${withParent.parents[0]}`).click();
+    await expect(page.getByLabel("Name")).toHaveValue(by.get(withParent.parents[0])!.name);
+    await expect(page.getByTestId(`focus-${withParent.parents[0]}`)).toHaveClass(/self/);
+
+    const discard = page.getByRole("button", { name: "Discard" });
+    if (await discard.isEnabled()) await discard.click(); // link + unlink may already be back to the start
+    await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+    expect(yaml()).toBe(before);
+
+    // saving from here leaves the rows editor's saved spots and band room alone
+    const pos = (before.match(/pos:/g) ?? []).length;
+    const bands = before.match(/^bands:[\s\S]*?(?=^nodes:)/m)?.[0] ?? "";
+    await page.getByLabel("Color hex").fill("#3366cc");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Saved genres.yaml")).toBeVisible();
+    const after = yaml();
+    expect(after).toContain("color: '#3366cc'");
+    expect((after.match(/pos:/g) ?? []).length).toBe(pos);
+    expect(after.match(/^bands:[\s\S]*?(?=^nodes:)/m)?.[0] ?? "").toBe(bands);
+    await page.getByRole("button", { name: "Reset" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(yaml).toBe(before);
   });
 
   test("P6.4 preview and commit to the copy", async ({ page }) => {
@@ -500,7 +575,7 @@ test.describe.serial("main path", () => {
   });
 
   test("P6.6 deleting a used genre forces a choice", async ({ page }) => {
-    await page.goto("/");
+    await openRows(page);
     await expect(page.getByTestId("node-kpop")).toContainText("18 leaf");
     await focus(page, "kpop");
     await page.getByTestId("node-kpop").click();
