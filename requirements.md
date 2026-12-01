@@ -71,6 +71,8 @@ rekordbox My Tags offer two tiers only: **tag → track** and **tag → tag grou
 - **R-SYNC-7** All writes for one sync shall run in a single database transaction. On any error, nothing is committed and the snapshot is unchanged.
 - **R-SYNC-8** After a successful commit, the system shall update the snapshot and add an entry to the sync log (design.md §7).
 - **R-SYNC-9** When the owner has created a tag inside a managed group in rekordbox that isn't in the graph, the system shall list it as "unknown genre" and offer to adopt it into the graph (with a level matching its group) or ignore it. It shall never delete it automatically.
+- **R-SYNC-10** When rekordbox is the only thing blocking a sync, the system shall offer one-click sync (owner request, 2026-12-01; research §8): ask rekordbox to quit gracefully (Apple Event `quit`, never a force-kill), wait until every rekordbox process is gone, write only if the plan is still exactly the one the owner confirmed (otherwise show the new plan), then reopen the apps it closed.
+  AC: With a fake rekordbox, confirming quits it, commits, and reopens it. A quit that times out or is refused writes nothing and says why.
 
 ### Import (R-IMP)
 

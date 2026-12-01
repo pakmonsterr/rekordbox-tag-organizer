@@ -229,7 +229,8 @@ Restore (R-SAFE-6): process check → copy the current database to `backups/<ts>
    - The UI is dark by default (light is opt-in), and there's no Quit button: the server stops after 2 h without a heartbeat.
    - The old row editor (bands, `bands:`, band-relative `pos`) was removed. The real file's old `pos`/`bands` were cleared, with a backup at genres.before-bubbles.yaml.
 3. **Import wizard**: table of existing groups and tags → tick, set level, set parents.
-4. **Sync preview**: totals; grouped by tag operations / tracks; expand to see per-track before → after; warnings section; Confirm button disabled while rekordbox runs or in read-only mode.
+4. **Sync preview**: totals; grouped by tag operations / tracks; expand to see per-track before → after; warnings section; Confirm button disabled in read-only mode or while there are conflicts.
+   - **One-click sync (R-SYNC-10):** when rekordbox being open is the only blocker, **Confirm sync** becomes **Quit rekordbox & sync**. The backend (`safety/control.py`) sends `quit` to each running rekordbox app with `osascript` and waits up to 90 s for all rekordbox processes to exit. The UI then previews again and commits only if the plan id is unchanged. After the commit it reopens the apps it closed (`open`). If anything fails after quitting, a **Reopen rekordbox** button stays up. The first quit triggers macOS's Automation permission prompt.
 5. **Sync log / Restore**.
 6. ~~**Quit** button (header), R-LAUNCH-3.~~ Removed at the owner's request (2026-11-30). `POST /api/quit` stays for the launcher; otherwise the server stops after 2 h without a heartbeat.
 

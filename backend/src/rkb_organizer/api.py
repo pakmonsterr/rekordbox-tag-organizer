@@ -37,6 +37,7 @@ from .domain.graph_io import GraphFile, GraphFileError
 from .domain.importer import propose_graph
 from .domain.snapshot import read_log
 from .rb.adapter import read_live_state
+from .safety.control import ControlError, RekordboxControl
 from .rb.library import resolve_library_key
 from .safety import compat
 from .safety.process import find_rekordbox_processes, library_busy
@@ -118,10 +119,13 @@ class AppState:
     last_seen: float = field(default_factory=time.monotonic)
     previews: dict[str, sync.SyncOptions] = field(default_factory=dict)
     shutting_down: bool = False
+    control: RekordboxControl | None = None
 
     def __post_init__(self) -> None:
         if self.busy is None:
             self.busy = default_busy(self.paths)
+        if self.control is None:
+            self.control = RekordboxControl(busy=self.busy)
 
     @property
     def choices_file(self) -> Path:
@@ -275,6 +279,7 @@ def create_app(st: AppState) -> FastAPI:
             "fingerprint": cs.fingerprint.comparable(),
             "baseline": cs.baseline.comparable() if cs.baseline else None,
             "rekordbox_running": st.busy(),
+            "closed_by_app": list(st.control.closed),
             "processes": [{"pid": p.pid, "name": p.name, "kind": p.kind} for p in procs],
             "graph_exists": st.paths.graph_file.is_file(),
             "paths": {"library": str(st.paths.library_dir), "data": str(st.paths.data_dir),
@@ -470,6 +475,22 @@ def create_app(st: AppState) -> FastAPI:
             st.choices_file.unlink(missing_ok=True)  # choices are consumed by the sync
         return {"result": res.result, "backup": str(res.backup) if res.backup else None,
                 "summary": res.plan.summary()}
+
+    # One-click sync (research §8): quit rekordbox gracefully, sync, reopen it.
+    @app.post("/api/rekordbox/quit")
+    def rekordbox_quit():
+        try:
+            closed = st.control.quit()
+        except ControlError as e:
+            raise HTTPException(409, {"error": str(e)})
+        return {"closed": closed, "closed_by_app": list(st.control.closed)}
+
+    @app.post("/api/rekordbox/reopen")
+    def rekordbox_reopen():
+        try:
+            return {"opened": st.control.reopen()}
+        except ControlError as e:
+            raise HTTPException(500, {"error": str(e)})
 
     @app.get("/api/sync/log")
     def sync_log():

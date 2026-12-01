@@ -18,6 +18,10 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
   const [result, setResult] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [allOps, setAllOps] = useState(false);
+  // one-click sync: quit rekordbox → sync → reopen it
+  const [stage, setStage] = useState<null | "quitting" | "syncing" | "reopening">(null);
+  const [closedByUs, setClosedByUs] = useState<string[]>([]);
+  const [quickConfirm, setQuickConfirm] = useState(false);
 
   const refresh = useCallback(async (dg = deleteGroup) => {
     setLoading(true);
@@ -31,7 +35,59 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
       setLoading(false);
     }
   }, [deleteGroup]);
-  useEffect(() => { refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    refresh();
+    api.status().then((s) => setClosedByUs(s.closed_by_app ?? [])).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const msg = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
+  const reopen = async () => {
+    setStage("reopening");
+    try {
+      await api.reopenRekordbox();
+      setClosedByUs([]);
+      return true;
+    } catch (e) {
+      setError(`Synced, but rekordbox couldn't be reopened: ${msg(e)}`);
+      return false;
+    } finally {
+      setStage(null);
+    }
+  };
+
+  const quickSync = async () => {
+    if (!plan) return;
+    setQuickConfirm(false);
+    setError(null);
+    setResult(null);
+    setLoading(true);
+    try {
+      setStage("quitting");
+      const q = await api.quitRekordbox();
+      setClosedByUs(q.closed_by_app);
+      setStage("syncing");
+      // rekordbox saves as it quits: only write if the plan is still exactly the one confirmed
+      const fresh = await api.preview(deleteGroup);
+      if (fresh.plan_id !== plan.plan_id || !fresh.can_commit) {
+        setPlan(fresh);
+        setError("rekordbox saved changes while quitting, so the plan changed. Check it and confirm again; "
+          + "rekordbox stays closed until then.");
+        setStage(null);
+        setLoading(false);
+        return;
+      }
+      const r = await api.commit(fresh.plan_id);
+      onSynced();
+      const back = await reopen();
+      setResult(`Synced${back ? " and reopened rekordbox" : ""}. Backup: ${r.backup}`);
+      await refresh(false);
+      setDeleteGroup(false);
+    } catch (e) {
+      setError(msg(e));
+      setStage(null);
+      setLoading(false);
+    }
+  };
 
   const choose = async (c: Choices) => {
     await api.putChoices(c);
@@ -44,8 +100,9 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
     setLoading(true);
     try {
       const r = await api.commit(plan.plan_id);
-      setResult(r.result === "OK" ? `Synced. Backup: ${r.backup}` : "Nothing to do.");
       onSynced();
+      const back = closedByUs.length > 0 && await reopen();
+      setResult(r.result === "OK" ? `Synced${back ? " and reopened rekordbox" : ""}. Backup: ${r.backup}` : "Nothing to do.");
       await refresh(false);
       setDeleteGroup(false);
     } catch (e) {
@@ -55,7 +112,10 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
   };
 
   if (!plan) return <div className="pad">{error ? <div className="errors">{error}</div> : "Working out the plan…"}</div>;
-  const why = !plan.writable ? `Read-only: ${plan.read_only_reason}` : plan.busy ? "Quit rekordbox first."
+  const onlyRekordbox = plan.busy && plan.writable && !plan.conflicts.length && !plan.noop;
+  const why = !plan.writable ? `Read-only: ${plan.read_only_reason}`
+    : onlyRekordbox ? "rekordbox is open: it will be quit for the sync and reopened after."
+    : plan.busy ? "Quit rekordbox first."
     : plan.conflicts.length ? "Resolve the conflicts above first." : plan.noop ? "Already in sync." : null;
   const shownTracks = plan.tracks.filter((t) => !filter || t.title.toLowerCase().includes(filter.toLowerCase()));
 
@@ -67,6 +127,18 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
         <button onClick={() => refresh()} disabled={loading}>{loading ? "Reading…" : "Refresh preview"}</button>
       </div>
       {result && <div className="banner ok">{result}</div>}
+      {stage && (
+        <div className="banner neutral" role="status" data-testid="one-click-stage">
+          {stage === "quitting" ? "Asking rekordbox to quit… (if it shows a dialog, answer it)"
+            : stage === "syncing" ? "Backing up and writing to the library…" : "Reopening rekordbox…"}
+        </div>
+      )}
+      {!stage && closedByUs.length > 0 && !plan.busy && (
+        <div className="banner warn" data-testid="closed-by-us">
+          rekordbox was closed for a sync.{" "}
+          <button className="small" data-testid="reopen" onClick={() => { void reopen(); }}>Reopen rekordbox</button>
+        </div>
+      )}
       {error && <div className="errors" role="alert">{error}</div>}
 
       <div className="cards" data-testid="sync-summary">
@@ -155,9 +227,29 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
 
       <div className="row-end sticky">
         {why && <span className="muted" data-testid="confirm-why">{why}</span>}
-        <button className="primary" data-testid="confirm" disabled={!plan.can_commit || loading}
-          onClick={() => setConfirming(true)}>Confirm sync</button>
+        {onlyRekordbox ? (
+          <button className="primary" data-testid="one-click" disabled={loading}
+            onClick={() => setQuickConfirm(true)}>Quit rekordbox &amp; sync</button>
+        ) : (
+          <button className="primary" data-testid="confirm" disabled={!plan.can_commit || loading}
+            onClick={() => setConfirming(true)}>Confirm sync</button>
+        )}
       </div>
+
+      {quickConfirm && (
+        <Modal title="Quit rekordbox and sync?" onClose={() => setQuickConfirm(false)}>
+          <ol className="steps">
+            <li>rekordbox is asked to quit, the same as ⌘Q, so it saves first. If it shows a dialog, answer it.</li>
+            <li>Your library is backed up, then the changes above are written. If anything fails, the backup is restored.</li>
+            <li>rekordbox opens again.</li>
+          </ol>
+          <p className="muted">If rekordbox changes anything while quitting, nothing is written: you'll see the new plan to confirm.</p>
+          <div className="row-end">
+            <button className="ghost" onClick={() => setQuickConfirm(false)}>Cancel</button>
+            <button className="primary" data-testid="one-click-yes" onClick={quickSync}>Quit rekordbox &amp; sync</button>
+          </div>
+        </Modal>
+      )}
 
       {confirming && (
         <Modal title="Write to rekordbox?" onClose={() => setConfirming(false)}>

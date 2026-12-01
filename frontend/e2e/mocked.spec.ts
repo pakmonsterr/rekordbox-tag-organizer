@@ -33,8 +33,17 @@ test("banner shows read-only with reason and approve button", async ({ page }) =
   await expect(page.getByRole("button", { name: "Approve these changes" })).toBeVisible();
 });
 
+test("rekordbox running: one-click quit & sync replaces Confirm", async ({ page }) => {
+  await mock(page, status({ rekordbox_running: true }), plan({ busy: true, can_commit: false }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sync", exact: true }).click();
+  await expect(page.getByTestId("one-click")).toBeEnabled();
+  await expect(page.getByTestId("confirm")).toHaveCount(0);
+});
+
 for (const [name, st, pl, enabled] of [
-  ["rekordbox running", status({ rekordbox_running: true }), plan({ busy: true, can_commit: false }), false],
+  ["rekordbox running with a conflict", status({ rekordbox_running: true }),
+    plan({ busy: true, can_commit: false, conflicts: [{ type: "name", node: "x", app_name: "A", rb_name: "B" }] }), false],
   ["read-only", status({ writable: false, reason: "no approved baseline yet" }),
     plan({ writable: false, can_commit: false, read_only_reason: "no approved baseline yet" }), false],
   ["all clear", status(), plan(), true],

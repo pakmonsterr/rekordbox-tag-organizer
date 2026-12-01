@@ -23,6 +23,7 @@ export type Status = {
   fingerprint: Record<string, unknown>;
   baseline: Record<string, unknown> | null;
   rekordbox_running: boolean;
+  closed_by_app: string[]; // rekordbox apps this server quit for a sync and will reopen
   processes: { pid: number; name: string; kind: string }[];
   graph_exists: boolean;
   paths: { library: string; data: string; graph: string };
@@ -113,6 +114,8 @@ export const api = {
   preview: (delete_source_group = false) => call<PlanView>("POST", "/api/sync/preview", { delete_source_group }),
   commit: (id: string) => call<{ result: string; backup: string | null; summary: Record<string, number> }>(
     "POST", `/api/sync/commit/${id}`),
+  quitRekordbox: () => call<{ closed: string[]; closed_by_app: string[] }>("POST", "/api/rekordbox/quit"),
+  reopenRekordbox: () => call<{ opened: string[] }>("POST", "/api/rekordbox/reopen"),
   log: () => call<{ entries: LogEntry[] }>("GET", "/api/sync/log"),
   restore: (id: number) => call<{ ok: boolean; pre_restore: string }>("POST", `/api/restore/${id}`, { confirm: true }),
 };

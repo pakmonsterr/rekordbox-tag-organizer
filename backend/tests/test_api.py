@@ -348,3 +348,45 @@ def test_graph_bands(env: Env):
     assert r2.json()["bands"]["1"]["top"] == 30
     bad = env.put("/api/graph", json={"version": r2.json()["version"], "nodes": g["nodes"], "bands": {"1": {"top": -1}}})
     assert bad.status_code == 422
+
+
+def test_one_click_quit_sync_reopen(env):
+    """Quit (fake) rekordbox, then the preview can commit, then reopen what was closed."""
+    from rkb_organizer.safety.control import RekordboxControl
+
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd[0])
+        env.running = cmd[0] == "open"
+        import subprocess
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    env.state.control = RekordboxControl(run=run, apps=lambda: ["/Applications/rekordbox 6/rekordbox.app"],
+                                         busy=lambda: env.running, sleep=lambda s: None)
+    env.approve_and_import()
+    env.running = True
+    pv = env.post("/api/sync/preview").json()
+    assert pv["busy"] and not pv["can_commit"]
+    r = env.post("/api/rekordbox/quit")
+    assert r.status_code == 200 and r.json()["closed"] == ["/Applications/rekordbox 6/rekordbox.app"]
+    assert env.get("/api/status").json()["closed_by_app"] == ["/Applications/rekordbox 6/rekordbox.app"]
+    pv = env.post("/api/sync/preview").json()
+    assert pv["can_commit"]
+    assert env.post(f"/api/sync/commit/{pv['plan_id']}").json()["result"] == "OK"
+    r = env.post("/api/rekordbox/reopen")
+    assert r.json()["opened"] == ["/Applications/rekordbox 6/rekordbox.app"] and env.running
+    assert calls == ["osascript", "open"]
+    assert env.get("/api/status").json()["closed_by_app"] == []
+
+
+def test_quit_failure_is_a_409_with_the_reason(env):
+    from rkb_organizer.safety.control import RekordboxControl
+    import subprocess
+
+    env.running = True
+    env.state.control = RekordboxControl(
+        run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "(-1743)"),
+        apps=lambda: ["/Applications/rekordbox 6/rekordbox.app"], busy=lambda: env.running, sleep=lambda s: None)
+    r = env.post("/api/rekordbox/quit")
+    assert r.status_code == 409 and "Automation" in r.json()["detail"]["error"]

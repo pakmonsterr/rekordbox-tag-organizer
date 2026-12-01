@@ -238,3 +238,4 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .toolbar button, .toolbar .seg, .toolbar .zoombar { white-space: nowrap; flex: none; }
 .toolbar .search { min-width: 140px; flex: 0 1 200px; }
 .lvl-pick { margin: 4px 0 2px; }
+.steps { margin: 0 0 10px; padding-left: 20px; line-height: 1.5; }

@@ -119,4 +119,4 @@ Question (owner): can the app sync while rekordbox is open, instead of needing i
 
 **What does work while rekordbox is open:**
 1. **rekordbox writes the tag itself.** The owner creates the new genre's tag by hand in the right `Genre L{N}` group and can tag tracks with it right away. At the next sync (rekordbox closed) the app adopts it and adds the ancestor tags to those tracks. Today the planner would treat that tag as "unknown" and create a duplicate; it needs a small change: a node without `rb_tag_id` claims the unknown tag in its level group with the same name.
-2. **One-click sync:** the app quits rekordbox gracefully, syncs after the owner confirms the preview, then reopens rekordbox. Still a restart, but no manual steps.
+2. **One-click sync:** the app quits rekordbox gracefully, syncs after the owner confirms the preview, then reopens rekordbox. Still a restart, but no manual steps. **Built 2026-12-01 (R-SYNC-10).** Not yet tried against the real rekordbox.
