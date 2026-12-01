@@ -227,3 +227,16 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .pp-levels button:disabled { opacity: .35; cursor: not-allowed; }
 .pp-label { cursor: help; }
 .pp-help { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--muted); font-size: 10px; margin-left: 4px; }
+
+/* big faint level number behind a hovered / selected bubble's name */
+.b-lvl { text-anchor: middle; font-weight: 800; fill-opacity: .13; pointer-events: none; font-variant-numeric: tabular-nums; }
+
+/* update log: bottom-left, one tight line per update, fades out */
+.zoom-slot { display: contents; }
+.chat-log { position: absolute; left: 12px; bottom: 12px; max-width: min(560px, calc(100% - 110px)); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; pointer-events: none; z-index: 5; }
+.chat-line { background: rgba(0,0,0,.6); color: #f2f2f2; font-size: 13px; line-height: 1.35; padding: 2px 7px; border-radius: 3px;
+  animation: chat-fade 10s linear forwards; }
+@keyframes chat-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+.toolbar { flex-wrap: wrap; row-gap: 6px; }
+.toolbar button, .toolbar .seg, .toolbar .zoombar { white-space: nowrap; flex: none; }
+.toolbar .search { min-width: 140px; flex: 0 1 200px; }

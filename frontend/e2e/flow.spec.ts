@@ -286,6 +286,19 @@ test.describe.serial("main path", () => {
     expect(yaml()).toMatch(/name: Shuffle[\s\S]*?level: 2/);
   });
 
+  test("level number on hover, zoom in the top bar, update log at the bottom left", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("bubble-edm")).toBeVisible();
+    await expect(page.locator(".toolbar").getByTestId("pz-zoom")).toBeVisible();
+    await expect(page.getByTestId("lvl-edm")).toHaveCount(0);
+    await page.getByTestId("bubble-edm").hover();
+    await expect(page.getByTestId("lvl-edm")).toHaveText("0");
+    await page.mouse.move(5, 5);
+    await expect(page.getByTestId("lvl-edm")).toHaveCount(0);
+    await focus(page, "EDM");
+    await expect(page.getByTestId("lvl-edm")).toHaveText("0");
+  });
+
   test("undo goes back at most 15 changes", async ({ page, request }) => {
     const H = { "X-RKB": "1" };
     const g0 = await (await request.get("/api/graph")).json();

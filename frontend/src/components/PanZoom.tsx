@@ -1,5 +1,6 @@
 // An SVG canvas you can pan (drag empty space, two-finger scroll) and zoom (pinch, ⌘-scroll,
 // the zoom bar). Anything marked `data-node` handles its own pointer events.
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 export type XY = { x: number; y: number };
@@ -13,6 +14,8 @@ export function PanZoom(props: {
   onBackground?: () => void;
   ctl?: (c: PanZoomCtl) => void;
   overlay?: ReactNode;
+  /** Where to put the zoom bar (e.g. a toolbar); without it, it floats over the canvas. */
+  zoomSlot?: HTMLElement | null;
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
@@ -86,12 +89,17 @@ export function PanZoom(props: {
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>{props.children(toWorld)}</g>
       </svg>
       {props.overlay}
-      <div className="zoombar pz-zoom">
+      {(() => {
+        const bar = (
+      <div className={props.zoomSlot ? "zoombar" : "zoombar pz-zoom"}>
         <button onClick={() => zoomBy(1 / 1.25)} title="Zoom out">−</button>
         <span className="zoom-pct" data-testid="pz-zoom">{Math.round(view.k * 100)}%</span>
         <button onClick={() => zoomBy(1.25)} title="Zoom in">+</button>
         <button onClick={fit}>Fit</button>
       </div>
+        );
+        return props.zoomSlot ? createPortal(bar, props.zoomSlot) : bar;
+      })()}
     </div>
   );
 }

@@ -94,6 +94,8 @@ function Label({ name, r, color, bold }: { name: string; r: number; color: strin
   );
 }
 
+const LOG_LINES = 8, LOG_MS = 10_000;
+
 type SaveState = "saved" | "pending" | "saving" | "error";
 
 export function GenreEditor({ onSaved }: { onSaved: () => void }) {
@@ -104,7 +106,15 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
   const [selEdge, setSelEdge] = useState<[string, string] | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
-  const [info, setInfo] = useState<string | null>(null);
+  const [log, setLog] = useState<{ id: number; text: string }[]>([]);
+  const logId = useRef(0);
+  /** Add a line to the update log at the bottom left; it fades out by itself. */
+  const setInfo = (text: string | null) => {
+    if (!text) return;
+    const id = ++logId.current;
+    setLog((l) => [...l.slice(-(LOG_LINES - 1)), { id, text }]);
+    setTimeout(() => setLog((l) => l.filter((m) => m.id !== id)), LOG_MS);
+  };
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<GNode | null>(null);
   const [mode, setMode] = useState<"bubbles" | "focus">("bubbles");
@@ -112,6 +122,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [conflict, setConflict] = useState(false);
   const ctl = useRef<PanZoomCtl | null>(null);
+  const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null);
 
   // ---- history: every change is one step; typing into one field coalesces ----
   const hist = useRef<{ past: GNode[][]; future: GNode[][] }>({ past: [], future: [] });
@@ -428,6 +439,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
           <button data-testid="rearrange" onClick={rearrange}
             title="Let go of every placed bubble and lay the whole graph out again">Re-arrange</button>
         )}
+        <div className="zoom-slot" ref={setZoomSlot} />
         <span className="spacer" />
         <SizeLegend maxLevel={maxLevel} />
         <div className="seg">
@@ -444,11 +456,6 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
           <button className="small" onClick={() => { void load(); }}>Reload it</button>
         </div>
       )}
-      {info && (
-        <div className="info" role="status" data-testid="graph-info">
-          {info} <button className="small ghost" onClick={() => setInfo(null)}>OK</button>
-        </div>
-      )}
       {errors.length > 0 && (
         <div className="errors" role="alert" data-testid="graph-errors">
           {errors.map((e) => <div key={e}>{e}</div>)}
@@ -458,7 +465,13 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
         <PanZoom bounds={bounds} fitKey={`${mode}-${mode === "focus" ? focusKey : ""}`} testid={`canvas-${mode}`}
           ctl={(c) => { ctl.current = c; }}
           onBackground={() => { setSel(null); setSelEdge(null); }}
+          zoomSlot={zoomSlot}
           overlay={<>
+            {log.length > 0 && (
+              <div className="chat-log" role="status" data-testid="graph-info">
+                {log.map((m) => <div key={m.id} className="chat-line">{m.text}</div>)}
+              </div>
+            )}
             <button className="fab" data-testid="add-genre" aria-label="Add genre" title="Add genre" onClick={() => setAdding(true)}>
               <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             </button>
@@ -521,6 +534,10 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
                   }}>
                   {sel === b.key && <circle className="b-sel" r={b.r + 6} />}
                   <circle r={b.r} fill={c.fill} stroke={c.stroke} strokeWidth={b.pinned ? 3 : 1.5} />
+                  {(hover === b.key || sel === b.key) && (
+                    <text className="b-lvl" data-testid={`lvl-${b.key}`} fontSize={b.r * 1.5} y={b.r * 0.53}
+                      style={{ fill: c.text }}>{n.level}</text>
+                  )}
                   <Label name={n.name} r={b.r} color={c.text} bold={n.level === 0} />
                 </g>
               );
