@@ -85,7 +85,7 @@ rekordbox My Tags offer two tiers only: **tag → track** and **tag → tag grou
 
 - **R-LAUNCH-1** The owner shall start the app by double-clicking a macOS launcher (`rkb-organizer.app`) that can be kept in the Dock or Applications. No terminal is needed.
 - **R-LAUNCH-2** The launcher starts the backend if it isn't already running (single instance), waits until it's healthy, then opens the UI in the default browser. A second launch just opens or focuses the UI.
-- **R-LAUNCH-3** The UI has a **Quit** button that stops the backend. The backend also stops itself after 2 h with no connected UI (OQ-20).
+- **R-LAUNCH-3** ~~The UI has a **Quit** button that stops the backend.~~ Dropped at the owner's request (2026-11-30); `POST /api/quit` remains for scripts. The backend stops itself after 2 h with no connected UI (OQ-20).
 - **R-LAUNCH-4** If startup fails, the launcher shows a macOS dialog with the error and the path to the log file. It never fails silently.
 
 ### Safety and compatibility (R-SAFE)
