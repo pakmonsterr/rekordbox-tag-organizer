@@ -245,19 +245,20 @@ test.describe.serial("main path", () => {
     expect(levelBox!.y).toBeLessThan(searchBox!.y);
     await expect(list).toContainText("have no parents");
     await expect(lv(0)).toHaveAttribute("aria-disabled", "true");
-    await expect(lv(0)).toHaveAttribute("title", /broader than its child/);
-    // at L2 only L0 and L1 genres are offered; deeper levels are greyed out and hidden
+    await expect(lv(0)).toHaveAttribute("title", /exactly one level broader than its child/);
+    // at L2 only L1 genres can be direct parents; L0 (too high up) and deeper levels are greyed out and hidden
     await page.getByRole("radiogroup", { name: "New genre level" }).getByRole("radio", { name: /^L2( |$)/ }).click();
     await expect(lv(1)).toHaveAttribute("aria-disabled", "false");
+    await expect(lv(0)).toHaveAttribute("aria-disabled", "true");
+    await expect(lv(0)).toHaveAttribute("title", /can't be a direct parent of an L2 genre \(it can only sit higher up the lineage, through L1\)/);
     await expect(lv(3)).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("pp-level-0")).toHaveCount(0);
     await expect(page.getByTestId("pp-level-3")).toHaveCount(0);
-    await expect(list.getByText("(L0)")).toHaveCount(0); // no "(L0)" text, one cell per level
-    await expect(page.getByTestId("pp-level-0").locator(".pp-lvl")).toHaveText("L0");
+    await expect(list.getByText("(L1)")).toHaveCount(0); // no "(L1)" text, one cell per level
+    await expect(page.getByTestId("pp-level-1").locator(".pp-lvl")).toHaveText("L1");
     const bg = await page.getByTestId("pp-level-1").locator(".pp-lvl").evaluate((e) => getComputedStyle(e).backgroundColor);
     expect(bg).not.toBe("rgba(0, 0, 0, 0)");
-    // filter by level
     await lv(1).click();
-    await expect(page.getByTestId("pp-level-0")).toHaveCount(0);
     await expect(page.getByTestId("pp-level-1")).toBeVisible();
     await page.getByRole("group", { name: "Filter by level" }).getByRole("button", { name: "All" }).click();
     // search
