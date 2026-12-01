@@ -145,7 +145,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
 :root[data-theme="dark"] {
   --lvl-0: #ef7f84; --lvl-1: #f0a266; --lvl-2: #e3c552; --lvl-3: #78c489; --lvl-4: #7aa7ec; --lvl-5: #a48ff0; --lvl-6: #db8ddb;
 }
-/* ---- genre editor: Bubbles + Focus ---- */
+/* ---- genre editor: Bubbles ---- */
 .pz-canvas { flex: 1; min-width: 0; position: relative; }
 .pz-canvas svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
 .pz-canvas svg.panning { cursor: grabbing; }
@@ -164,18 +164,15 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .b-hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
 .b-node { cursor: pointer; transition: opacity .15s; }
 .b-node.hl-dim { opacity: .25; }
-.b-node.hl-up > circle:not(.b-sel), .b-node.hl-up rect { stroke: var(--hl-up); stroke-width: 3; }
-.b-node.hl-down > circle:not(.b-sel), .b-node.hl-down rect { stroke: var(--hl-down); stroke-width: 3; }
-.b-node.hl-self > circle:not(.b-sel), .b-node.hl-self rect { stroke: var(--ink); stroke-width: 3; }
+.b-node.hl-up > circle:not(.b-sel) { stroke: var(--hl-up); stroke-width: 3; }
+.b-node.hl-down > circle:not(.b-sel) { stroke: var(--hl-down); stroke-width: 3; }
+.b-node.hl-self > circle:not(.b-sel) { stroke: var(--ink); stroke-width: 3; }
 .b-node.bad > circle:not(.b-sel) { stroke: var(--bad); stroke-width: 3; stroke-dasharray: 5 3; }
 .b-node.hit > circle:not(.b-sel) { stroke: var(--accent); stroke-width: 3.5; }
 .b-sel { fill: none; stroke: var(--accent); stroke-width: 3; }
-.focus-card.sel rect { stroke: var(--accent); }
 .b-label { fill: var(--ink); text-anchor: middle; pointer-events: none; }
 .b-label.out { font-weight: 500; }
 .b-label.meta { fill: var(--muted); }
-.col-label { fill: var(--muted); font-size: 14px; text-anchor: middle; }
-.focus-card { transition: transform .35s ease, opacity .15s; }
 .b-knob { cursor: crosshair; }
 .b-knob circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
 .b-knob path { stroke: var(--accent-ink); stroke-width: 2; }

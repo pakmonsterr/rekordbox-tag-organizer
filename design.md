@@ -215,13 +215,12 @@ Restore (R-SAFE-6): process check → copy the current database to `backups/<ts>
 ## 9. UI screens
 
 1. **Status banner** (always shown): compatibility OK / read-only + why; rekordbox running indicator.
-2. **Genre editor (Genres tab, owner picks 2026-11-30)**: two views of the same graph, switched in the toolbar.
+2. **Genre editor (Genres tab, owner picks 2026-11-30)**: a Bubbles view of the whole graph (a Focus view existed until 2026-12-01 and was removed at the owner's request).
    - **Bubbles**: a deterministic force layout (`frontend/src/bubbles.ts`).
      - Circle size shows the level. L0 has radius 100 and the deepest level 18; each level is the same fraction of the one above. A new level takes 18 and the levels in between are re-spread.
      - Each name is fitted inside its circle: the biggest font that fits, on up to 4 lines.
      - To link two genres, select one and drag its **+** knob onto the other; the genre in the higher level becomes the parent, and same-level pairs are refused. Click a line to unlink it.
      - Dragging a bubble places it: it gets `pin: true` and the layout never moves it again. Double-click to release it. **Re-arrange** releases every bubble and lays the graph out again. Where every bubble sits is saved as UI-only `pos: [x, y]` (the bubble centre, any sign) in genres.yaml and is never sent to rekordbox. The first open lays out any genres without a `pos`, then saves them.
-   - **Focus**: the selected genre with its ancestors to the left and its descendants to the right, one column per level.
    - **Adding**: a round **+** button floats at the bottom right of the graph and opens the Add genre dialog.
    - **Side panel**: the family chips plus the edit fields.
    - **Rules**: minimal parents, level rules, the delete choice.

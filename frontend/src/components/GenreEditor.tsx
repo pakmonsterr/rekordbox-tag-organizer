@@ -1,8 +1,7 @@
-// The genre editor (owner pick, 2026-11-30): a Bubbles overview plus a Focus view of one family.
+// The genre editor (owner pick, 2026-11-30): a Bubbles view of the whole graph.
 //
 // - Bubbles: genres float, linked genres pull together; circle size shows the level (L0 biggest,
 //   each level a fixed fraction of the one above). Names are fitted inside every circle.
-// - Focus: the selected genre with everything above it on the left and under it on the right.
 // - The side panel shows the selected genre's family as chips plus its edit fields.
 //
 // Every change is saved automatically (debounced), including where bubbles sit (`pos`, plus `pin`
@@ -117,7 +116,6 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
   };
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<GNode | null>(null);
-  const [mode, setMode] = useState<"bubbles" | "focus">("bubbles");
   const [search, setSearch] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [conflict, setConflict] = useState(false);
@@ -308,7 +306,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
     setSel(k);
     setSelEdge(null);
     const b = bodies.current.find((x) => x.key === k);
-    if (mode === "bubbles" && b) ctl.current?.centerOn(b);
+    if (b) ctl.current?.centerOn(b);
   };
 
   // ---- bubble simulation ----
@@ -402,43 +400,21 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
     ctl.current?.fit();
   };
 
-  // ---- focus layout ----
-  const shapeKey = JSON.stringify(draft.map((n) => [n.key, n.parents]));
-  const defaultFocus = useMemo(() => {
-    const kids = new Map<string, number>();
-    for (const n of draft) for (const p of n.parents) kids.set(p, (kids.get(p) ?? 0) + 1);
-    const score = (n: GNode) => n.parents.length + (kids.get(n.key) ?? 0);
-    return [...draft].sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))[0]?.key ?? null;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shapeKey]);
-  const focusKey = sel ?? defaultFocus;
-  const focus = useMemo(() => focusLayout(byKey, focusKey), [byKey, focusKey]);
-
   if (!doc || !ready) return <div className="pad">Loading graph…</div>;
   const bs = bodies.current;
   const s = sel ? byKey.get(sel) : undefined;
-  const bounds: Box = mode === "bubbles"
-    ? { x0: Math.min(...bs.map((b) => b.x - b.r)), y0: Math.min(...bs.map((b) => b.y - b.r)), x1: Math.max(...bs.map((b) => b.x + b.r)), y1: Math.max(...bs.map((b) => b.y + b.r)) }
-    : focus.bounds;
+  const bounds: Box = { x0: Math.min(...bs.map((b) => b.x - b.r)), y0: Math.min(...bs.map((b) => b.y - b.r)), x1: Math.max(...bs.map((b) => b.x + b.r)), y1: Math.max(...bs.map((b) => b.y + b.r)) };
   const selBody = sel ? bs.find((b) => b.key === sel) : undefined;
   const h = hist.current;
 
   return (
     <div className="editor genre-editor">
       <div className="toolbar">
-        <div className="seg" role="tablist">
-          {(["bubbles", "focus"] as const).map((m) => (
-            <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "on" : ""} data-testid={`mode-${m}`}
-              onClick={() => setMode(m)}>{m === "bubbles" ? "Bubbles" : "Focus"}</button>
-          ))}
-        </div>
         <input className="search" placeholder="Search genres…" value={search} data-testid="genre-search"
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && hits.length) pick(hits[0]); }} />
-        {mode === "bubbles" && (
-          <button data-testid="rearrange" onClick={rearrange}
-            title="Let go of every placed bubble and lay the whole graph out again">Re-arrange</button>
-        )}
+        <button data-testid="rearrange" onClick={rearrange}
+          title="Let go of every placed bubble and lay the whole graph out again">Re-arrange</button>
         <div className="zoom-slot" ref={setZoomSlot} />
         <span className="spacer" />
         <SizeLegend maxLevel={maxLevel} />
@@ -462,7 +438,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
         </div>
       )}
       <div className="editor-body">
-        <PanZoom bounds={bounds} fitKey={`${mode}-${mode === "focus" ? focusKey : ""}`} testid={`canvas-${mode}`}
+        <PanZoom bounds={bounds} fitKey="bubbles" testid="canvas-bubbles"
           ctl={(c) => { ctl.current = c; }}
           onBackground={() => { setSel(null); setSelEdge(null); }}
           zoomSlot={zoomSlot}
@@ -483,7 +459,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
               </div>
             )}
           </>}>
-          {(toWorld) => mode === "bubbles" ? <>
+          {(toWorld) => <>
             {links.current.map(([p, c]) => {
               const dx = c.x - p.x, dy = c.y - p.y, d = Math.hypot(dx, dy) || 1;
               const x1 = p.x + (dx / d) * p.r, y1 = p.y + (dy / d) * p.r, x2 = c.x - (dx / d) * c.r, y2 = c.y - (dy / d) * c.r;
@@ -557,10 +533,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
                 <path d="M-5,0 H5 M0,-5 V5" />
               </g>
             )}
-          </> : (
-            <FocusGraph focus={focus} nodes={draft} byKey={byKey} hl={hl} sel={focusKey}
-              onPick={(k) => { setSel(k); setSelEdge(null); }} onHover={setHover} />
-          )}
+          </>}
         </PanZoom>
         <aside className="side wide">
           {s ? <>
@@ -575,7 +548,6 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
           </> : (
             <div className="hint">
               <p><b>Bubbles</b> shows the whole graph. Circle size is the level: L0 biggest, the deepest level smallest. Adding a level re-spreads the sizes.</p>
-              <p><b>Focus</b> shows one genre with everything above it on the left and under it on the right. Click any genre to move there.</p>
               <p>Add a genre with the round <b>+</b> button at the bottom right. Click a genre to edit it. To link two genres, select one and drag its <b>+</b> knob onto the other: the one in the higher level becomes the parent. Click a line to unlink it.</p>
               <p>Drag a bubble to place it; it stays there (thick outline). Double-click it to let it float again. <b>Re-arrange</b> lets go of all of them.</p>
               <p>Everything saves by itself. <b>Undo</b> (⌘Z) goes back up to {HISTORY} changes, moves included; <b>Redo</b> is ⇧⌘Z.</p>
@@ -645,60 +617,4 @@ function FamilyChips({ byKey, node, onPick }: { byKey: Map<string, GNode>; node:
       {rows(down, "down")}
     </div>
   );
-}
-
-// ---- Focus view: one family, ancestors left → descendants right, one column per level ----
-
-const COL_W = 250, ROW = 64, CARD_W = 190, CARD_H = 44;
-type FocusLayout = { cards: Map<string, XY & { role: "up" | "self" | "down" }>; cols: { x: number; label: string }[]; bounds: Box };
-
-function focusLayout(byKey: Map<string, GNode>, focus: string | null): FocusLayout {
-  const cards: FocusLayout["cards"] = new Map();
-  const cols: FocusLayout["cols"] = [];
-  const f = focus ? byKey.get(focus) : undefined;
-  if (!f) return { cards, cols, bounds: { x0: -100, y0: -100, x1: 100, y1: 100 } };
-  const up = [...ancestors(byKey, f.key)].map((k) => byKey.get(k)!);
-  const down = [...descendants(byKey, f.key)].map((k) => byKey.get(k)!);
-  const put = (list: GNode[], x: number, role: "up" | "self" | "down") => {
-    list.sort((a, b) => a.name.localeCompare(b.name));
-    list.forEach((n, i) => cards.set(n.key, { x, y: (i - (list.length - 1) / 2) * ROW, role }));
-  };
-  const colsUp = [...new Set(up.map((n) => n.level))].sort((a, b) => a - b);
-  const colsDown = [...new Set(down.map((n) => n.level))].sort((a, b) => a - b);
-  colsUp.forEach((l, i) => { const x = (i - colsUp.length) * COL_W; cols.push({ x, label: `L${l} · above` }); put(up.filter((n) => n.level === l), x, "up"); });
-  cols.push({ x: 0, label: `L${f.level}` });
-  put([f], 0, "self");
-  colsDown.forEach((l, i) => { const x = (i + 1) * COL_W; cols.push({ x, label: `L${l} · under` }); put(down.filter((n) => n.level === l), x, "down"); });
-  const ys = [...cards.values()].map((c) => c.y), xs = cols.map((c) => c.x);
-  return { cards, cols, bounds: { x0: Math.min(...xs) - CARD_W / 2, x1: Math.max(...xs) + CARD_W / 2, y0: Math.min(...ys) - 60, y1: Math.max(...ys) + CARD_H } };
-}
-
-function FocusGraph(p: {
-  focus: FocusLayout; nodes: GNode[]; byKey: Map<string, GNode>; hl: Hl; sel: string | null;
-  onPick: (k: string) => void; onHover: (k: string | null) => void;
-}) {
-  const { cards, cols, bounds } = p.focus;
-  return <>
-    {cols.map((c) => <text key={c.x} className="col-label" x={c.x} y={bounds.y0 + 20}>{c.label}</text>)}
-    {p.nodes.flatMap((n) => n.parents.filter((k) => cards.has(k) && cards.has(n.key)).map((k) => {
-      const a = cards.get(k)!, b = cards.get(n.key)!;
-      const x1 = a.x + CARD_W / 2, x2 = b.x - CARD_W / 2, m = (x1 + x2) / 2;
-      return <path key={`${k}>${n.key}`} className={`b-edge ${edgeHl(p.hl, k, n.key)}`} d={`M${x1},${a.y} C${m},${a.y} ${m},${b.y} ${x2},${b.y}`} />;
-    }))}
-    {[...cards].map(([k, c]) => {
-      const n = p.byKey.get(k)!;
-      const under = descendants(p.byKey, k).size;
-      const col = look(n);
-      return (
-        <g key={k} data-node={k} data-testid={`focus-${k}`} className={`b-node focus-card ${c.role} ${nodeHl(p.hl, k)} ${p.sel === k ? "sel" : ""}`}
-          style={{ transform: `translate(${c.x}px, ${c.y}px)` }}
-          onPointerEnter={() => p.onHover(k)} onPointerLeave={() => p.onHover(null)}
-          onClick={() => p.onPick(k)}>
-          <rect x={-CARD_W / 2} y={-CARD_H / 2} width={CARD_W} height={CARD_H} rx={CARD_H / 2} fill={col.fill} stroke={col.stroke} strokeWidth={c.role === "self" ? 3 : 1.5} />
-          <text className="b-label" y={under ? -2 : 4} fontSize={13} fontWeight={c.role === "self" ? 700 : 500} style={{ fill: col.text }}>{n.name}</text>
-          {under > 0 && <text className="b-label meta" y={13} fontSize={10}>{under} under</text>}
-        </g>
-      );
-    })}
-  </>;
 }

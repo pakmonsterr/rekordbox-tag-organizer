@@ -114,7 +114,7 @@ test.describe.serial("main path", () => {
     await put(g0.nodes); // leave the graph as the next tests expect it
   });
 
-  test("genre editor: sizes, fitted names, link by knob, unlink, focus, placed bubbles stay put, undo moves", async ({ page, request }) => {
+  test("genre editor: sizes, fitted names, link by knob, unlink, placed bubbles stay put, undo moves", async ({ page, request }) => {
     type N = { key: string; name: string; level: number; parents: string[] };
     const g = await (await request.get("/api/graph")).json();
     const nodes: N[] = g.nodes;
@@ -230,12 +230,6 @@ test.describe.serial("main path", () => {
     await saved(page);
     expect(yaml()).not.toMatch(new RegExp(`  ${mover}:\n(?:    .*\n)*?    pin: true`));
 
-    // focus view: click a genre to move there
-    await focus(page, withParent.name);
-    await page.getByTestId("mode-focus").click();
-    await expect(page.getByTestId(`focus-${withParent.key}`)).toHaveClass(/self/);
-    await page.getByTestId(`focus-${withParent.parents[0]}`).click();
-    await expect(page.getByLabel("Name")).toHaveValue(by.get(withParent.parents[0])!.name);
   });
 
   test("add genre: search and filter parents, levels grouped in coloured cells", async ({ page }) => {
