@@ -88,11 +88,11 @@ function HexInput({ value, onChange }: { value: string | null; onChange: (c: str
   );
 }
 
-const RULE = "A direct parent is always exactly one level broader than its child. " +
+const RULE = "A parent is always broader than its child, so it sits at a lower level number. " +
   "A child is filed under every parent: tracks tagged with the child are found under each parent too.";
 const ruleFor = (l: number) => l === 0
   ? "L0 genres are the broadest, so they have no parents."
-  : `An L${l} genre's parents must be L${l - 1}. ${RULE}`;
+  : `An L${l} genre's parents must be ${l === 1 ? "L0" : `L0–L${l - 1}`}. ${RULE}`;
 
 export function AddGenre({ all, onAdd, onCancel }: { all: GNode[]; onAdd: (n: GNode) => void; onCancel: () => void }) {
   const [name, setName] = useState("");
@@ -103,7 +103,7 @@ export function AddGenre({ all, onAdd, onCancel }: { all: GNode[]; onAdd: (n: GN
   const changeLevel = (l: number) => {
     const v = Math.min(maxLevel, Math.max(0, Number.isFinite(l) ? l : 0));
     setLvl(v);
-    setParents((ps) => ps.filter((k) => levelOf(k) === v - 1)); // a parent sits exactly one level up
+    setParents((ps) => ps.filter((k) => levelOf(k) < v)); // a parent must stay broader than the new genre
   };
   const dup = all.some((n) => normName(n.name) === normName(name));
   return (
@@ -133,13 +133,13 @@ export function AddGenre({ all, onAdd, onCancel }: { all: GNode[]; onAdd: (n: GN
 
 /**
  * Pick parents for a genre at `level`: search by name, filter by level, genres grouped under one
- * coloured cell per level. Only the level just above can hold direct parents; the others are greyed out and hidden.
+ * coloured cell per level. Only broader levels can be parents; the others are greyed out and hidden.
  */
 function ParentPicker({ all, level, value, onChange }: { all: GNode[]; level: number; value: string[]; onChange: (v: string[]) => void }) {
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<number | null>(null);
   const levels = [...new Set(all.map((n) => n.level))].sort((a, b) => a - b);
-  const ok = (l: number) => l === level - 1; // direct parents come from the level just above only
+  const ok = (l: number) => l < level;
   const filter = only !== null && ok(only) ? only : null;
   const query = normName(q);
   const shown = all.filter((n) => ok(n.level) && (filter === null || n.level === filter) && (!query || normName(n.name).includes(query)));
@@ -164,7 +164,7 @@ function ParentPicker({ all, level, value, onChange }: { all: GNode[]; level: nu
         {levels.map((l) => (
           <button key={l} className={(filter === l ? "on" : "") + (ok(l) ? "" : " off")} aria-disabled={!ok(l)}
             style={{ ["--c" as string]: `var(--lvl-${l % 7})` }}
-            title={ok(l) ? `Show only L${l} genres` : `L${l} can't be a direct parent of an L${level} genre${l < level ? ` (it can only sit higher up the lineage, through L${level - 1})` : ""}. ${RULE}`}
+            title={ok(l) ? `Show only L${l} genres` : `L${l} can't be a parent of an L${level} genre. ${RULE}`}
             onClick={() => ok(l) && setOnly(only === l ? null : l)}>L{l}</button>
         ))}
       </div>
