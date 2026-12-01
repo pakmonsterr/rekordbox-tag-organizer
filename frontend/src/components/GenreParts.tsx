@@ -88,20 +88,31 @@ function HexInput({ value, onChange }: { value: string | null; onChange: (c: str
   );
 }
 
+const RULE = "A parent is always broader than its child, so it sits at a lower level number. " +
+  "A child is filed under every parent: tracks tagged with the child are found under each parent too.";
+const ruleFor = (l: number) => l === 0
+  ? "L0 genres are the broadest, so they have no parents."
+  : `An L${l} genre's parents must be ${l === 1 ? "L0" : `L0–L${l - 1}`}. ${RULE}`;
+
 export function AddGenre({ all, onAdd, onCancel }: { all: GNode[]; onAdd: (n: GNode) => void; onCancel: () => void }) {
   const [name, setName] = useState("");
   const [parents, setParents] = useState<string[]>([]);
-  const minLevel = Math.max(0, ...parents.map((k) => (all.find((n) => n.key === k)?.level ?? -1) + 1));
-  const [level, setLevel] = useState(0);
-  const lvl = Math.max(level, minLevel);
+  const maxLevel = Math.max(0, ...all.map((n) => n.level)) + 1;
+  const [lvl, setLvl] = useState(0);
+  const levelOf = (k: string) => all.find((n) => n.key === k)?.level ?? 0;
+  const changeLevel = (l: number) => {
+    const v = Math.min(maxLevel, Math.max(0, Number.isFinite(l) ? l : 0));
+    setLvl(v);
+    setParents((ps) => ps.filter((k) => levelOf(k) < v)); // a parent must stay broader than the new genre
+  };
   const dup = all.some((n) => normName(n.name) === normName(name));
   return (
     <Modal title="Add genre" onClose={onCancel}>
       <label>Name<input aria-label="New genre name" autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
       {dup && <div className="errors">A genre with that name exists.</div>}
-      <ParentPicker all={all} value={parents} onChange={setParents} />
-      <label>Level<input aria-label="New genre level" type="number" min={minLevel} value={lvl}
-        onChange={(e) => setLevel(parseInt(e.target.value || "0", 10))} /></label>
+      <label>Level<input aria-label="New genre level" type="number" min={0} max={maxLevel} value={lvl}
+        title={ruleFor(lvl)} onChange={(e) => changeLevel(parseInt(e.target.value || "0", 10))} /></label>
+      <ParentPicker all={all} level={lvl} value={parents} onChange={setParents} />
       <div className="row-end">
         <button className="ghost" onClick={onCancel}>Cancel</button>
         <button className="primary" disabled={!name.trim() || dup}
@@ -113,20 +124,25 @@ export function AddGenre({ all, onAdd, onCancel }: { all: GNode[]; onAdd: (n: GN
   );
 }
 
-/** Pick parents: search by name, filter by level, genres grouped under one coloured cell per level. */
-function ParentPicker({ all, value, onChange }: { all: GNode[]; value: string[]; onChange: (v: string[]) => void }) {
+/**
+ * Pick parents for a genre at `level`: search by name, filter by level, genres grouped under one
+ * coloured cell per level. Only broader levels can be parents; the others are greyed out and hidden.
+ */
+function ParentPicker({ all, level, value, onChange }: { all: GNode[]; level: number; value: string[]; onChange: (v: string[]) => void }) {
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<number | null>(null);
   const levels = [...new Set(all.map((n) => n.level))].sort((a, b) => a - b);
+  const ok = (l: number) => l < level;
+  const filter = only !== null && ok(only) ? only : null;
   const query = normName(q);
-  const shown = all.filter((n) => (only === null || n.level === only) && (!query || normName(n.name).includes(query)));
+  const shown = all.filter((n) => ok(n.level) && (filter === null || n.level === filter) && (!query || normName(n.name).includes(query)));
   const groups = levels.map((l) => ({ l, ns: shown.filter((n) => n.level === l).sort((a, b) => a.name.localeCompare(b.name)) }))
     .filter((g) => g.ns.length);
   const toggle = (k: string) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k]);
   const name = (k: string) => all.find((n) => n.key === k)?.name ?? k;
   return (
     <div className="parent-picker">
-      <div className="pp-label">Parents</div>
+      <div className="pp-label" title={ruleFor(level)}>Parents <span className="pp-help" aria-label="About parents">?</span></div>
       {value.length > 0 && (
         <div className="pp-chosen" data-testid="pp-chosen">
           {value.map((k) => (
@@ -134,22 +150,28 @@ function ParentPicker({ all, value, onChange }: { all: GNode[]; value: string[];
           ))}
         </div>
       )}
-      <input aria-label="Search parents" placeholder="Search genres…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input aria-label="Search parents" placeholder="Search genres…" value={q} onChange={(e) => setQ(e.target.value)}
+        disabled={level === 0} />
       <div className="pp-levels" role="group" aria-label="Filter by level">
-        <button className={only === null ? "on" : ""} onClick={() => setOnly(null)}>All</button>
+        <button className={filter === null ? "on" : ""} onClick={() => setOnly(null)} disabled={level === 0}>All</button>
         {levels.map((l) => (
-          <button key={l} className={only === l ? "on" : ""} style={{ ["--c" as string]: `var(--lvl-${l % 7})` }}
-            onClick={() => setOnly(only === l ? null : l)}>L{l}</button>
+          <button key={l} className={(filter === l ? "on" : "") + (ok(l) ? "" : " off")} aria-disabled={!ok(l)}
+            style={{ ["--c" as string]: `var(--lvl-${l % 7})` }}
+            title={ok(l) ? `Show only L${l} genres` : `L${l} can't be a parent of an L${level} genre. ${RULE}`}
+            onClick={() => ok(l) && setOnly(only === l ? null : l)}>L{l}</button>
         ))}
       </div>
       <div className="pp-list" data-testid="parent-list">
-        {groups.length === 0 && <div className="pp-empty">No genres match.</div>}
+        {level === 0 && <div className="pp-empty" title={RULE}>L0 genres are the broadest, so they have no parents. Pick a deeper level to choose parents.</div>}
+        {level > 0 && groups.length === 0 && <div className="pp-empty">No genres match.</div>}
         {groups.map(({ l, ns }) => (
           <div key={l} className="pp-group" data-testid={`pp-level-${l}`}>
-            <div className="pp-lvl" style={{ background: `var(--lvl-${l % 7})` }}>L{l}</div>
+            <div className="pp-lvl" style={{ background: `var(--lvl-${l % 7})` }}
+              title={`L${l} genres can be parents of an L${level} genre. ${RULE}`}>L{l}</div>
             <div className="pp-items">
               {ns.map((n) => (
-                <label key={n.key} className={"pp-item" + (value.includes(n.key) ? " on" : "")}>
+                <label key={n.key} className={"pp-item" + (value.includes(n.key) ? " on" : "")}
+                  title={`${n.name} (L${n.level}) would be a parent of the new L${level} genre: anything tagged with the new genre is also found under ${n.name}.`}>
                   <input type="checkbox" aria-label={`Parent ${n.name}`} checked={value.includes(n.key)} onChange={() => toggle(n.key)} />
                   {n.name}
                 </label>

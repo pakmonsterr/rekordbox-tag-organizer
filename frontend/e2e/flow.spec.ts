@@ -244,26 +244,46 @@ test.describe.serial("main path", () => {
     await saved(page);
     await page.getByTestId("add-genre").click();
     const list = page.getByTestId("parent-list");
+    const lv = (l: number) => page.getByRole("group", { name: "Filter by level" }).getByRole("button", { name: `L${l}` });
+    // Level sits above Parents; at L0 there are no possible parents
+    const levelBox = await page.getByLabel("New genre level").boundingBox();
+    const searchBox = await page.getByLabel("Search parents").boundingBox();
+    expect(levelBox!.y).toBeLessThan(searchBox!.y);
+    await expect(list).toContainText("have no parents");
+    await expect(lv(0)).toHaveAttribute("aria-disabled", "true");
+    await expect(lv(0)).toHaveAttribute("title", /broader than its child/);
+    // at L2 only L0 and L1 genres are offered; deeper levels are greyed out and hidden
+    await page.getByLabel("New genre level").fill("2");
+    await expect(lv(1)).toHaveAttribute("aria-disabled", "false");
+    await expect(lv(3)).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("pp-level-3")).toHaveCount(0);
     await expect(list.getByText("(L0)")).toHaveCount(0); // no "(L0)" text, one cell per level
     await expect(page.getByTestId("pp-level-0").locator(".pp-lvl")).toHaveText("L0");
     const bg = await page.getByTestId("pp-level-1").locator(".pp-lvl").evaluate((e) => getComputedStyle(e).backgroundColor);
     expect(bg).not.toBe("rgba(0, 0, 0, 0)");
     // filter by level
-    await page.getByRole("group", { name: "Filter by level" }).getByRole("button", { name: "L1" }).click();
+    await lv(1).click();
     await expect(page.getByTestId("pp-level-0")).toHaveCount(0);
     await expect(page.getByTestId("pp-level-1")).toBeVisible();
     await page.getByRole("group", { name: "Filter by level" }).getByRole("button", { name: "All" }).click();
     // search
-    await page.getByLabel("Search parents").fill("tech hou");
+    await page.getByLabel("Search parents").fill("bounc");
     await expect(list.locator(".pp-item")).toHaveCount(1);
-    await page.getByLabel("Parent tech house").check();
-    await expect(page.getByTestId("pp-chosen")).toContainText("tech house");
+    await page.getByLabel("Parent bass house (bounce)").check();
+    await expect(page.getByTestId("pp-chosen")).toContainText("bass house (bounce)");
     await page.getByLabel("Search parents").fill("zzz");
     await expect(list).toContainText("No genres match.");
+    // lowering the level drops parents that are no longer broader
+    await page.getByLabel("New genre level").fill("1");
+    await expect(page.getByTestId("pp-chosen")).toHaveCount(0);
+    await page.getByLabel("New genre level").fill("2");
+    await page.getByLabel("Search parents").fill("bounc");
+    await page.getByLabel("Parent bass house (bounce)").check();
     await page.getByLabel("New genre name").fill("Shuffle");
-    await expect(page.getByLabel("New genre level")).toHaveValue("2");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByTestId("link-tech-house-shuffle")).toHaveCount(1);
+    await expect(page.locator('[data-testid^="link-"][data-testid$="-shuffle"]')).toHaveCount(1);
+    await saved(page);
+    expect(yaml()).toMatch(/name: Shuffle[\s\S]*?level: 2/);
   });
 
   test("undo goes back at most 15 changes", async ({ page, request }) => {

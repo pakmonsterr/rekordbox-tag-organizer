@@ -223,3 +223,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .pp-item.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .pp-item input { width: auto; margin: 0; }
 .pp-empty { padding: 12px; font-size: 13px; opacity: .7; }
+.pp-levels button.off { opacity: .35; cursor: not-allowed; border-style: dashed; }
+.pp-levels button:disabled { opacity: .35; cursor: not-allowed; }
+.pp-label { cursor: help; }
+.pp-help { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--muted); font-size: 10px; margin-left: 4px; }
