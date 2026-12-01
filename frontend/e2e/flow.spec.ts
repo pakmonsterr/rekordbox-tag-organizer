@@ -55,7 +55,7 @@ test.describe.serial("main path", () => {
 
     await page.getByTestId("add-genre").click();
     await page.getByLabel("New genre name").fill("Groove");
-    await page.getByLabel("New genre level").fill("2");
+    await page.getByRole("radiogroup", { name: "New genre level" }).getByRole("radio", { name: /^L2( |$)/ }).click();
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.getByTestId("bubble-groove")).toBeVisible();
     await expect(page.getByLabel("Name")).toHaveValue("Groove");
@@ -253,7 +253,7 @@ test.describe.serial("main path", () => {
     await expect(lv(0)).toHaveAttribute("aria-disabled", "true");
     await expect(lv(0)).toHaveAttribute("title", /broader than its child/);
     // at L2 only L0 and L1 genres are offered; deeper levels are greyed out and hidden
-    await page.getByLabel("New genre level").fill("2");
+    await page.getByRole("radiogroup", { name: "New genre level" }).getByRole("radio", { name: /^L2( |$)/ }).click();
     await expect(lv(1)).toHaveAttribute("aria-disabled", "false");
     await expect(lv(3)).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByTestId("pp-level-3")).toHaveCount(0);
@@ -274,9 +274,9 @@ test.describe.serial("main path", () => {
     await page.getByLabel("Search parents").fill("zzz");
     await expect(list).toContainText("No genres match.");
     // lowering the level drops parents that are no longer broader
-    await page.getByLabel("New genre level").fill("1");
+    await page.getByRole("radiogroup", { name: "New genre level" }).getByRole("radio", { name: /^L1( |$)/ }).click();
     await expect(page.getByTestId("pp-chosen")).toHaveCount(0);
-    await page.getByLabel("New genre level").fill("2");
+    await page.getByRole("radiogroup", { name: "New genre level" }).getByRole("radio", { name: /^L2( |$)/ }).click();
     await page.getByLabel("Search parents").fill("bounc");
     await page.getByLabel("Parent bass house (bounce)").check();
     await page.getByLabel("New genre name").fill("Shuffle");

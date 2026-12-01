@@ -110,8 +110,15 @@ export function AddGenre({ all, onAdd, onCancel }: { all: GNode[]; onAdd: (n: GN
     <Modal title="Add genre" onClose={onCancel}>
       <label>Name<input aria-label="New genre name" autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
       {dup && <div className="errors">A genre with that name exists.</div>}
-      <label>Level<input aria-label="New genre level" type="number" min={0} max={maxLevel} value={lvl}
-        title={ruleFor(lvl)} onChange={(e) => changeLevel(parseInt(e.target.value || "0", 10))} /></label>
+      <div className="pp-label">Level</div>
+      <div className="pp-levels lvl-pick" role="radiogroup" aria-label="New genre level">
+        {Array.from({ length: maxLevel + 1 }, (_, l) => (
+          <button key={l} role="radio" aria-checked={lvl === l} className={lvl === l ? "on" : ""}
+            style={{ ["--c" as string]: `var(--lvl-${l % 7})` }}
+            title={(l === maxLevel ? `A new, deeper level. ` : "") + ruleFor(l)}
+            onClick={() => changeLevel(l)}>L{l}{l === maxLevel ? " (new)" : ""}</button>
+        ))}
+      </div>
       <ParentPicker all={all} level={lvl} value={parents} onChange={setParents} />
       <div className="row-end">
         <button className="ghost" onClick={onCancel}>Cancel</button>
