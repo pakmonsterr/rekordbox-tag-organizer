@@ -453,6 +453,38 @@ test.describe.serial("main path", () => {
     await put(g0.nodes); // leave the graph as the next tests expect it
   });
 
+  test("layout mockups: bubbles sized by level, rings, focus", async ({ page, request }) => {
+    const g = await (await request.get("/api/graph")).json();
+    const n = g.nodes.length;
+    const before = yaml();
+    await page.goto("/");
+    await page.getByRole("button", { name: "Bubbles", exact: true }).click();
+    await expect(page.locator('[data-testid^="bubble-"]')).toHaveCount(n);
+    const r = (k: string) => page.getByTestId(`bubble-${k}`).locator("circle").getAttribute("r").then(Number);
+    const byLevel = (l: number) => g.nodes.find((x: { level: number }) => x.level === l).key;
+    const maxL = Math.max(...g.nodes.map((x: { level: number }) => x.level));
+    expect(await r(byLevel(0))).toBeGreaterThan(await r(byLevel(1)));
+    expect(await r(byLevel(maxL))).toBe(22);
+    await page.getByTestId("extra-level").check();
+    await expect(page.getByTestId("size-legend").locator("span")).toHaveCount(maxL + 2);
+    await expect.poll(() => r(byLevel(maxL))).toBeGreaterThan(22); // the new level takes the smallest size
+    // hover lights up parents and children
+    const mid = g.nodes.find((x: { level: number; parents: string[] }) => x.level === 1 && x.parents.length);
+    await page.getByTestId(`bubble-${mid.key}`).hover();
+    await expect(page.getByTestId(`bubble-${mid.parents[0]}`)).toHaveClass(/hl-up/);
+
+    await page.getByRole("button", { name: "Rings", exact: true }).click();
+    await expect(page.locator('[data-testid^="ring-"]')).toHaveCount(n);
+
+    await page.getByRole("button", { name: "Focus", exact: true }).click();
+    await page.getByTestId("focus-search").fill(mid.name);
+    await page.getByTestId("focus-search").press("Enter");
+    await expect(page.getByText(`Showing ${mid.name}`)).toBeVisible();
+    await page.getByTestId(`focus-${mid.parents[0]}`).click();
+    await expect(page.getByText(new RegExp(`Showing ${g.nodes.find((x: { key: string }) => x.key === mid.parents[0]).name}`))).toBeVisible();
+    expect(yaml()).toBe(before); // read-only
+  });
+
   test("P6.4 preview and commit to the copy", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: "Sync", exact: true }).click();

@@ -3,11 +3,13 @@ import { api, type Status } from "./api";
 import { GraphEditor } from "./components/GraphEditor";
 import { HistoryPage } from "./components/HistoryPage";
 import { ImportWizard } from "./components/ImportWizard";
+import { BubblesMock, FocusMock, RingsMock } from "./components/Mockups";
 import { StatusBanner } from "./components/StatusBanner";
 import { SyncPage } from "./components/SyncPage";
 import { applyTheme, savedTheme, type Theme } from "./theme";
 
-type Tab = "graph" | "sync" | "history";
+type Tab = "graph" | "sync" | "history" | "bubbles" | "rings" | "focus";
+const LABEL: Record<Tab, string> = { graph: "Genres", sync: "Sync", history: "History", bubbles: "Bubbles", rings: "Rings", focus: "Focus" };
 
 export function App() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -43,9 +45,11 @@ export function App() {
         {status?.graph_exists && (
           <nav>
             {(["graph", "sync", "history"] as Tab[]).map((t) => (
-              <button key={t} className={tab === t ? "tab on" : "tab"} onClick={() => setTab(t)}>
-                {t === "graph" ? "Genres" : t === "sync" ? "Sync" : "History"}
-              </button>
+              <button key={t} className={tab === t ? "tab on" : "tab"} onClick={() => setTab(t)}>{LABEL[t]}</button>
+            ))}
+            <span className="nav-sep" title="Mockups of other ways to draw the graph">mockups</span>
+            {(["bubbles", "rings", "focus"] as Tab[]).map((t) => (
+              <button key={t} className={tab === t ? "tab on mock-tab" : "tab mock-tab"} onClick={() => setTab(t)}>{LABEL[t]}</button>
             ))}
           </nav>
         )}
@@ -62,6 +66,12 @@ export function App() {
           <ImportWizard onDone={bump} />
         ) : tab === "graph" ? (
           <GraphEditor key={gen} onSaved={refresh} />
+        ) : tab === "bubbles" ? (
+          <BubblesMock key={gen} />
+        ) : tab === "rings" ? (
+          <RingsMock key={gen} />
+        ) : tab === "focus" ? (
+          <FocusMock key={gen} />
         ) : tab === "sync" ? (
           <SyncPage key={gen} onSynced={refresh} />
         ) : (
