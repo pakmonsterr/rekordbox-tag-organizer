@@ -238,6 +238,34 @@ test.describe.serial("main path", () => {
     await expect(page.getByLabel("Name")).toHaveValue(by.get(withParent.parents[0])!.name);
   });
 
+  test("add genre: search and filter parents, levels grouped in coloured cells", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("bubble-edm")).toBeVisible();
+    await saved(page);
+    await page.getByTestId("add-genre").click();
+    const list = page.getByTestId("parent-list");
+    await expect(list.getByText("(L0)")).toHaveCount(0); // no "(L0)" text, one cell per level
+    await expect(page.getByTestId("pp-level-0").locator(".pp-lvl")).toHaveText("L0");
+    const bg = await page.getByTestId("pp-level-1").locator(".pp-lvl").evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(bg).not.toBe("rgba(0, 0, 0, 0)");
+    // filter by level
+    await page.getByRole("group", { name: "Filter by level" }).getByRole("button", { name: "L1" }).click();
+    await expect(page.getByTestId("pp-level-0")).toHaveCount(0);
+    await expect(page.getByTestId("pp-level-1")).toBeVisible();
+    await page.getByRole("group", { name: "Filter by level" }).getByRole("button", { name: "All" }).click();
+    // search
+    await page.getByLabel("Search parents").fill("tech hou");
+    await expect(list.locator(".pp-item")).toHaveCount(1);
+    await page.getByLabel("Parent tech house").check();
+    await expect(page.getByTestId("pp-chosen")).toContainText("tech house");
+    await page.getByLabel("Search parents").fill("zzz");
+    await expect(list).toContainText("No genres match.");
+    await page.getByLabel("New genre name").fill("Shuffle");
+    await expect(page.getByLabel("New genre level")).toHaveValue("2");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByTestId("link-tech-house-shuffle")).toHaveCount(1);
+  });
+
   test("undo goes back at most 15 changes", async ({ page, request }) => {
     const H = { "X-RKB": "1" };
     const g0 = await (await request.get("/api/graph")).json();

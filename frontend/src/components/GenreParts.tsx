@@ -99,12 +99,7 @@ export function AddGenre({ all, onAdd, onCancel }: { all: GNode[]; onAdd: (n: GN
     <Modal title="Add genre" onClose={onCancel}>
       <label>Name<input aria-label="New genre name" autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
       {dup && <div className="errors">A genre with that name exists.</div>}
-      <label>Parents
-        <select aria-label="New genre parents" multiple size={Math.min(8, all.length || 1)} value={parents}
-          onChange={(e) => setParents(Array.from(e.target.selectedOptions, (o) => o.value))}>
-          {all.map((n) => <option key={n.key} value={n.key}>{n.name} (L{n.level})</option>)}
-        </select>
-      </label>
+      <ParentPicker all={all} value={parents} onChange={setParents} />
       <label>Level<input aria-label="New genre level" type="number" min={minLevel} value={lvl}
         onChange={(e) => setLevel(parseInt(e.target.value || "0", 10))} /></label>
       <div className="row-end">
@@ -115,5 +110,54 @@ export function AddGenre({ all, onAdd, onCancel }: { all: GNode[]; onAdd: (n: GN
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** Pick parents: search by name, filter by level, genres grouped under one coloured cell per level. */
+function ParentPicker({ all, value, onChange }: { all: GNode[]; value: string[]; onChange: (v: string[]) => void }) {
+  const [q, setQ] = useState("");
+  const [only, setOnly] = useState<number | null>(null);
+  const levels = [...new Set(all.map((n) => n.level))].sort((a, b) => a - b);
+  const query = normName(q);
+  const shown = all.filter((n) => (only === null || n.level === only) && (!query || normName(n.name).includes(query)));
+  const groups = levels.map((l) => ({ l, ns: shown.filter((n) => n.level === l).sort((a, b) => a.name.localeCompare(b.name)) }))
+    .filter((g) => g.ns.length);
+  const toggle = (k: string) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k]);
+  const name = (k: string) => all.find((n) => n.key === k)?.name ?? k;
+  return (
+    <div className="parent-picker">
+      <div className="pp-label">Parents</div>
+      {value.length > 0 && (
+        <div className="pp-chosen" data-testid="pp-chosen">
+          {value.map((k) => (
+            <button key={k} className="pp-chip" onClick={() => toggle(k)} title="Remove">{name(k)} ×</button>
+          ))}
+        </div>
+      )}
+      <input aria-label="Search parents" placeholder="Search genres…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="pp-levels" role="group" aria-label="Filter by level">
+        <button className={only === null ? "on" : ""} onClick={() => setOnly(null)}>All</button>
+        {levels.map((l) => (
+          <button key={l} className={only === l ? "on" : ""} style={{ ["--c" as string]: `var(--lvl-${l % 7})` }}
+            onClick={() => setOnly(only === l ? null : l)}>L{l}</button>
+        ))}
+      </div>
+      <div className="pp-list" data-testid="parent-list">
+        {groups.length === 0 && <div className="pp-empty">No genres match.</div>}
+        {groups.map(({ l, ns }) => (
+          <div key={l} className="pp-group" data-testid={`pp-level-${l}`}>
+            <div className="pp-lvl" style={{ background: `var(--lvl-${l % 7})` }}>L{l}</div>
+            <div className="pp-items">
+              {ns.map((n) => (
+                <label key={n.key} className={"pp-item" + (value.includes(n.key) ? " on" : "")}>
+                  <input type="checkbox" aria-label={`Parent ${n.name}`} checked={value.includes(n.key)} onChange={() => toggle(n.key)} />
+                  {n.name}
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
