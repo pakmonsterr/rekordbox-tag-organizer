@@ -196,3 +196,10 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .save-state.saved { color: var(--ok); }
 .save-state.error { color: var(--bad); font-weight: 600; }
 .seg button:disabled { opacity: .45; }
+/* the round "add genre" button, bottom right of the graph */
+.fab { position: absolute; right: 20px; bottom: 20px; width: 56px; height: 56px; padding: 0; border-radius: 50%; border: none;
+  background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; z-index: 5;
+  box-shadow: 0 4px 16px rgba(0,0,0,.35); transition: transform .12s, box-shadow .12s; }
+.fab:hover:not(:disabled) { transform: scale(1.06); box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+.fab svg { width: 24px; height: 24px; flex: none; }
+.fab svg path { stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; fill: none; }

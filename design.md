@@ -222,6 +222,7 @@ Restore (R-SAFE-6): process check → copy the current database to `backups/<ts>
      - To link two genres, select one and drag its **+** knob onto the other; the genre in the higher level becomes the parent, and same-level pairs are refused. Click a line to unlink it.
      - Dragging a bubble places it: it gets `pin: true` and the layout never moves it again. Double-click to release it. **Re-arrange** releases every bubble and lays the graph out again. Where every bubble sits is saved as UI-only `pos: [x, y]` (the bubble centre, any sign) in genres.yaml and is never sent to rekordbox. The first open lays out any genres without a `pos`, then saves them.
    - **Focus**: the selected genre with its ancestors to the left and its descendants to the right, one column per level.
+   - **Adding**: a round **+** button floats at the bottom right of the graph and opens the Add genre dialog.
    - **Side panel**: the family chips plus the edit fields.
    - **Rules**: minimal parents, level rules, the delete choice.
    - **Saving**: there is no Save button. Every change saves automatically about 0.6 s later. A 409 (file changed elsewhere) stops saving and offers a reload.

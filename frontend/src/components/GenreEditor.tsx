@@ -108,7 +108,6 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<GNode | null>(null);
   const [mode, setMode] = useState<"bubbles" | "focus">("bubbles");
-  const [levelPull, setLevelPull] = useState(false);
   const [search, setSearch] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [conflict, setConflict] = useState(false);
@@ -310,8 +309,6 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
   const [linking, setLinking] = useState<{ from: string; at: XY } | null>(null);
   const [, setFrame] = useState(0);
   const [ready, setReady] = useState(false);
-  const opts = useRef({ maxLevel, levelPull });
-  opts.current = { maxLevel, levelPull };
 
   /** Write where the bubbles are now into the draft (saved with it). */
   const positionsOf = (d: GNode[]) => {
@@ -330,7 +327,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
     alpha.current = Math.max(alpha.current, heat);
     cancelAnimationFrame(raf.current);
     const tick = () => {
-      for (let i = 0; i < 2; i++) step(bodies.current, links.current, alpha.current, opts.current.maxLevel, opts.current.levelPull);
+      for (let i = 0; i < 2; i++) step(bodies.current, links.current, alpha.current);
       alpha.current *= 0.97;
       setFrame((f) => f + 1);
       if (alpha.current > 0.01 || drag.current) raf.current = requestAnimationFrame(tick);
@@ -359,7 +356,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
     }
     if (first) {
       if (draft.some((n) => !n.pos)) { // genres without a spot yet: lay them out once, then keep it
-        settle(bodies.current, links.current, maxLevel, levelPull);
+        settle(bodies.current, links.current);
         absorbRef.current();
       }
       setReady(true);
@@ -382,20 +379,13 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
     if (a.level < b.level) connect(a.key, b.key);
     else connect(b.key, a.key);
   };
-  const toggleLevelPull = (on: boolean) => {
-    push(); // the bubbles drifting into rows (or out of them) is one undo step
-    lastMerge.current = null;
-    setLevelPull(on);
-    opts.current.levelPull = on;
-    run(0.6);
-  };
   const rearrange = () => {
     push();
     lastMerge.current = null;
     const loose = draftRef.current.map((n) => ({ ...n, pos: null, pin: false }));
     bodies.current = syncBodies([], loose);
     links.current = linksFor(bodies.current, loose);
-    settle(bodies.current, links.current, maxLevel, levelPull);
+    settle(bodies.current, links.current);
     set(positionsOf(loose));
     setFrame((f) => f + 1);
     ctl.current?.fit();
@@ -434,13 +424,10 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
         <input className="search" placeholder="Search genres…" value={search} data-testid="genre-search"
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && hits.length) pick(hits[0]); }} />
-        <button onClick={() => setAdding(true)}>+ Add genre</button>
-        {mode === "bubbles" && <>
-          <label className="check"><input type="checkbox" checked={levelPull} data-testid="level-pull"
-            onChange={(e) => toggleLevelPull(e.target.checked)} /> Levels top to bottom</label>
+        {mode === "bubbles" && (
           <button data-testid="rearrange" onClick={rearrange}
             title="Let go of every placed bubble and lay the whole graph out again">Re-arrange</button>
-        </>}
+        )}
         <span className="spacer" />
         <SizeLegend maxLevel={maxLevel} />
         <div className="seg">
@@ -472,6 +459,9 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
           ctl={(c) => { ctl.current = c; }}
           onBackground={() => { setSel(null); setSelEdge(null); }}
           overlay={<>
+            <button className="fab" data-testid="add-genre" aria-label="Add genre" title="Add genre" onClick={() => setAdding(true)}>
+              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
             {linking && <div className="drag-tip ok" role="status">Drop on another genre to link them. The one in the higher level becomes the parent.</div>}
             {selEdge && (
               <div className="drag-tip ok" role="status" data-testid="edge-tip">
@@ -569,7 +559,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
             <div className="hint">
               <p><b>Bubbles</b> shows the whole graph. Circle size is the level: L0 biggest, the deepest level smallest. Adding a level re-spreads the sizes.</p>
               <p><b>Focus</b> shows one genre with everything above it on the left and under it on the right. Click any genre to move there.</p>
-              <p>Click a genre to edit it. To link two genres, select one and drag its <b>+</b> knob onto the other: the one in the higher level becomes the parent. Click a line to unlink it.</p>
+              <p>Add a genre with the round <b>+</b> button at the bottom right. Click a genre to edit it. To link two genres, select one and drag its <b>+</b> knob onto the other: the one in the higher level becomes the parent. Click a line to unlink it.</p>
               <p>Drag a bubble to place it; it stays there (thick outline). Double-click it to let it float again. <b>Re-arrange</b> lets go of all of them.</p>
               <p>Everything saves by itself. <b>Undo</b> (⌘Z) goes back up to {HISTORY} changes, moves included; <b>Redo</b> is ⇧⌘Z.</p>
               <p>Hover a genre to light up its <span className="legend up">parents</span> and <span className="legend down">children</span>.</p>

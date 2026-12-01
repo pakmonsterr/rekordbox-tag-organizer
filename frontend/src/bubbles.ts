@@ -16,7 +16,7 @@ export type Body = { key: string; level: number; x: number; y: number; vx: numbe
 export type Link = [Body, Body]; // parent, child
 
 /** One simulation step. `alpha` (0..1) scales the forces and cools down over time. */
-export function step(bodies: Body[], links: Link[], alpha: number, maxLevel: number, levelPull: boolean) {
+export function step(bodies: Body[], links: Link[], alpha: number) {
   for (const [p, c] of links) { // linked genres pull together
     const dx = c.x - p.x, dy = c.y - p.y, d = Math.hypot(dx, dy) || 1;
     const f = ((d - (p.r + c.r + 46)) / d) * 0.12 * alpha;
@@ -44,7 +44,6 @@ export function step(bodies: Body[], links: Link[], alpha: number, maxLevel: num
   }
   for (const b of bodies) {
     b.vx -= b.x * 0.012 * alpha; b.vy -= b.y * 0.012 * alpha; // gentle pull to the middle
-    if (levelPull) b.vy += ((b.level - maxLevel / 2) * 230 - b.y) * 0.08 * alpha;
     if (b.pinned) { b.vx = b.vy = 0; continue; }
     b.vx *= 0.55; b.vy *= 0.55;
     b.x += b.vx; b.y += b.vy;
@@ -96,7 +95,7 @@ export function linksFor(bodies: Body[], nodes: GNode[]): Link[] {
 }
 
 /** Run the simulation off-screen until it's calm. */
-export function settle(bodies: Body[], links: Link[], maxLevel: number, levelPull: boolean, iters = 500) {
+export function settle(bodies: Body[], links: Link[], iters = 500) {
   let a = 1;
-  for (let i = 0; i < iters; i++) { step(bodies, links, a, maxLevel, levelPull); a = Math.max(0.02, a * 0.99); }
+  for (let i = 0; i < iters; i++) { step(bodies, links, a); a = Math.max(0.02, a * 0.99); }
 }

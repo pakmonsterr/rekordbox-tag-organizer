@@ -53,7 +53,7 @@ test.describe.serial("main path", () => {
     await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Discard" })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "+ Add genre" }).click();
+    await page.getByTestId("add-genre").click();
     await page.getByLabel("New genre name").fill("Groove");
     await page.getByLabel("New genre level").fill("2");
     await page.getByRole("button", { name: "Add", exact: true }).click();
