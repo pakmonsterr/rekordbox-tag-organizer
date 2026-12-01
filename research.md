@@ -98,3 +98,25 @@ The `~/Library/Pioneer/rekordbox/` folder listing is a weak extra signal (new fi
 - **React Flow (`@xyflow/react`)**: mature node/edge editor, MIT.
 - **elkjs** with the `layered` algorithm and layer constraints: lets us pin each node to its level band. dagre is simpler but has weaker layer pinning.
 - Under 100 nodes is small; performance isn't a concern.
+
+## 8. Live sync with rekordbox open (investigated 2026-12-01)
+
+Question (owner): can the app sync while rekordbox is open, instead of needing it closed every time a genre is added? Investigated only by reading and observing. Nothing was written to the live library (AGENTS.md rule 1).
+
+**Observed on this Mac (rekordbox 6.8.8 running):**
+- **HIGH:** two processes hold the library open read/write at the same time: `rekordbox` and `rekordboxAgent` both have `master.db`, `-wal` and `-shm` open (`lsof`). So SQLite-level sharing is normal for rekordbox; a third writer would not be blocked by a lock.
+- **HIGH:** the agent runs a local HTTP server on port 30004 (`/api/v1/agent/...`, Express). The main app long-polls `GET /api/v1/agent/messages` about every 20 s. The agent also runs the Cloud Library Sync (`SyncManager`, kuvo/AWS calls) against `master.db`. This message channel is how rekordbox learns about changes another process made. It is undocumented, tied to the owner's account session, and built for cloud sync, not third parties.
+- Ports 55000/55002 (rekordbox) and 50000/50006 (`PSvLinkSysMgr`) are Pro DJ Link / device services, not a library API.
+
+**Elsewhere (MED, community reports, no Pioneer docs):**
+- rekordbox loads the library into memory and writes from that cache. Rows written underneath it are either not shown until restart or overwritten on its next write (blackboxaudio/crate #167, pyrekordbox discussion #122).
+- pyrekordbox refuses to commit while rekordbox runs. Lexicon's Direct Sync also requires rekordbox fully closed. Every tool found takes the same line.
+- The rekordbox XML bridge (which can be refreshed while rekordbox is open) does not carry My Tags, so it can't be used.
+
+**Risks of writing anyway:** our rows invisible until restart; rekordbox overwriting them from its cache; ID and USN (`localUpdateCount`) collisions when rekordbox and the app both create rows; the agent's cloud sync racing us. Any of these could damage a library that has been corrupted before (§6).
+
+**CONCLUSION: no safe live write.** The app keeps writing only with rekordbox closed (R-SAFE-1). Untested: whether a live write would show up after some action in rekordbox. Testing that needs a throwaway library (e.g. a second macOS user account with its own rekordbox library), never the owner's. Even a positive result would not remove the cache and ID-collision risks.
+
+**What does work while rekordbox is open:**
+1. **rekordbox writes the tag itself.** The owner creates the new genre's tag by hand in the right `Genre L{N}` group and can tag tracks with it right away. At the next sync (rekordbox closed) the app adopts it and adds the ancestor tags to those tracks. Today the planner would treat that tag as "unknown" and create a duplicate; it needs a small change: a node without `rb_tag_id` claims the unknown tag in its level group with the same name.
+2. **One-click sync:** the app quits rekordbox gracefully, syncs after the owner confirms the preview, then reopens rekordbox. Still a restart, but no manual steps.
