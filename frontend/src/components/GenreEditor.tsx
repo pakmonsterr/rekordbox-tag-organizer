@@ -1,21 +1,23 @@
 // The genre editor (owner pick, 2026-11-30): a Bubbles overview plus a Focus view of one family.
 //
-// - Bubbles: genres float, linked genres pull together; circle size shows the level (L0 biggest).
+// - Bubbles: genres float, linked genres pull together; circle size shows the level (L0 biggest,
+//   each level a fixed fraction of the one above). Names are fitted inside every circle.
 // - Focus: the selected genre with everything above it on the left and under it on the right.
-// - The side panel always shows the selected genre's family as chips plus its edit fields.
+// - The side panel shows the selected genre's family as chips plus its edit fields.
 //
-// Nothing here touches the rows editor's saved spots (`pos`) or band room: they are sent back as
-// they were loaded. Bubble positions aren't saved; the layout is deterministic, so the same graph
-// opens on the same picture.
+// Every change is saved automatically (debounced), including where bubbles sit (`pos`, plus `pin`
+// for the ones placed by hand). The last 15 changes can be undone (and redone), moves included.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type GNode, type GraphDoc } from "../api";
-import { linksFor, settle, step, syncBodies, type Body, type Link } from "../bubbles";
+import { linksFor, placeFrom, R_MAX, R_MIN, radius, settle, step, syncBodies, type Body, type Link } from "../bubbles";
 import { addParent, ancestors, descendants, edgeProblem, levelProblem, normName, problems as localProblems } from "../graphlogic";
-import { AddGenre, NodePanel, readableOn, shade, strip } from "./GraphEditor";
+import { AddGenre, NodePanel, readableOn, shade, strip } from "./GenreParts";
 import { Modal } from "./Modal";
-import { PanZoom, wrapName, type Box, type PanZoomCtl, type XY } from "./PanZoom";
+import { PanZoom, type Box, type PanZoomCtl, type XY } from "./PanZoom";
 
 type Hl = { key: string; up: Set<string>; down: Set<string> } | null;
+export const HISTORY = 15;
+const SAVE_DELAY = 600;
 
 const tint = (l: number) => `var(--band-${l % 7})`;
 const ink = (l: number) => `var(--lvl-${l % 7})`;
@@ -36,54 +38,209 @@ function look(n: GNode) {
     : { fill: tint(n.level), stroke: ink(n.level), text: "var(--ink)" };
 }
 
+// ---- fitting a name inside a circle ----
+const FONT = '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif';
+let ctx2d: CanvasRenderingContext2D | null | undefined;
+function textW(t: string, fs: number, weight: number) {
+  if (ctx2d === undefined) ctx2d = document.createElement("canvas").getContext("2d");
+  if (!ctx2d) return t.length * fs * 0.58;
+  ctx2d.font = `${weight} ${fs}px ${FONT}`;
+  return ctx2d.measureText(t).width;
+}
+const fitCache = new Map<string, { fs: number; lines: string[] }>();
+/**
+ * The biggest font size (and line breaks, up to 4 lines) at which `name` fits inside a circle of
+ * radius `r`: every line must fit the circle's width at the top and bottom edge of the text block.
+ */
+export function fitLabel(name: string, r: number, weight = 500): { fs: number; lines: string[] } {
+  const key = `${name}|${r.toFixed(1)}|${weight}`;
+  const hit = fitCache.get(key);
+  if (hit) return hit;
+  const words = name.split(/\s+/).filter(Boolean);
+  const R = r - Math.max(2, r * 0.1);
+  let out = { fs: 3, lines: [name] };
+  search: for (let fs = Math.min(24, R * 0.62); fs >= 3; fs -= 0.25) {
+    const lh = fs * 1.12;
+    for (let n = 1; n <= Math.min(4, words.length); n++) {
+      const half = (n * lh) / 2;
+      if (half >= R) break;
+      const maxW = 2 * Math.sqrt(R * R - half * half);
+      const lines: string[] = [];
+      let cur = "", ok = true;
+      for (const w of words) {
+        const t = cur ? `${cur} ${w}` : w;
+        if (textW(t, fs, weight) <= maxW) { cur = t; continue; }
+        if (!cur || textW(w, fs, weight) > maxW) { ok = false; break; }
+        lines.push(cur);
+        cur = w;
+      }
+      if (cur) lines.push(cur);
+      if (ok && lines.length <= n) { out = { fs, lines }; break search; }
+    }
+  }
+  fitCache.set(key, out);
+  return out;
+}
+
 function Label({ name, r, color, bold }: { name: string; r: number; color: string; bold: boolean }) {
-  const fs = Math.max(11, Math.min(16, r / 3.4));
-  const ls = r >= 30 ? wrapName(name, r * 1.7, fs) : null;
-  if (!ls) return <text className="b-label out" y={r + 14} fontSize={12}>{name}</text>;
-  const y0 = -((ls.length - 1) * fs * 1.1) / 2 + fs * 0.35;
+  const weight = bold ? 600 : 500;
+  const { fs, lines } = fitLabel(name, r, weight);
+  const lh = fs * 1.12;
+  const y0 = -((lines.length - 1) * lh) / 2 + fs * 0.35;
   return (
-    <text className="b-label" fontSize={fs} fontWeight={bold ? 600 : 500} style={{ fill: color }}>
-      {ls.map((l, i) => <tspan key={i} x={0} y={y0 + i * fs * 1.1}>{l}</tspan>)}
+    <text className="b-label" fontSize={fs} fontWeight={weight} style={{ fill: color }}>
+      {lines.map((l, i) => <tspan key={i} x={0} y={y0 + i * lh}>{l}</tspan>)}
     </text>
   );
 }
 
+type SaveState = "saved" | "pending" | "saving" | "error";
+
 export function GenreEditor({ onSaved }: { onSaved: () => void }) {
   const [doc, setDoc] = useState<GraphDoc | null>(null);
   const [draft, setDraft] = useState<GNode[]>([]);
+  const draftRef = useRef<GNode[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [selEdge, setSelEdge] = useState<[string, string] | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [info, setInfo] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<GNode | null>(null);
-  const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState<"bubbles" | "focus">("bubbles");
   const [levelPull, setLevelPull] = useState(false);
   const [search, setSearch] = useState("");
+  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [conflict, setConflict] = useState(false);
   const ctl = useRef<PanZoomCtl | null>(null);
 
+  // ---- history: every change is one step; typing into one field coalesces ----
+  const hist = useRef<{ past: GNode[][]; future: GNode[][] }>({ past: [], future: [] });
+  const savedJson = useRef(""); // what genres.yaml holds right now (as last loaded or saved)
+  const [, setHistV] = useState(0);
+  const lastMerge = useRef<{ key: string; t: number } | null>(null);
+  const jump = useRef(false); // undo/redo: put bubbles back exactly where they were
+  const set = (next: GNode[]) => {
+    draftRef.current = next;
+    setDraft(next);
+    // show "Saving…" in the same frame as the change, so nobody reads a stale "All changes saved"
+    if (savedJson.current && JSON.stringify(next.map(strip)) !== savedJson.current) setSaveState("pending");
+  };
+  const push = () => {
+    hist.current = { past: [...hist.current.past, draftRef.current].slice(-HISTORY), future: [] };
+    setHistV((v) => v + 1);
+  };
+  /** A change the owner made: one undo step (consecutive edits with the same `merge` key share one). */
+  const change = (fn: (d: GNode[]) => GNode[], merge?: string) => {
+    const now = Date.now();
+    const same = !!merge && lastMerge.current?.key === merge && now - lastMerge.current.t < 2000;
+    lastMerge.current = merge ? { key: merge, t: now } : null;
+    if (!same) push();
+    set(fn(draftRef.current));
+  };
+  /** Follow-up updates (the layout settling) that belong to the step before them: no new undo step. */
+  const absorb = (fn: (d: GNode[]) => GNode[]) => set(fn(draftRef.current));
+  const travel = (from: "past" | "future") => {
+    const h = hist.current;
+    const stack = h[from];
+    if (!stack.length) return;
+    const to = stack[stack.length - 1];
+    hist.current = from === "past"
+      ? { past: h.past.slice(0, -1), future: [...h.future, draftRef.current] }
+      : { past: [...h.past, draftRef.current], future: h.future.slice(0, -1) };
+    setHistV((v) => v + 1);
+    lastMerge.current = null;
+    jump.current = true;
+    set(to);
+    setErrors([]);
+    setInfo(null);
+    setSel((k) => (k && to.some((n) => n.key === k) ? k : null));
+    setSelEdge(null);
+  };
+  const undo = () => travel("past");
+  const redo = () => travel("future");
+
+  // ---- loading and auto-saving ----
+  const version = useRef<string | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const inflight = useRef<Promise<void> | null>(null);
   const load = useCallback(async () => {
     const d = await api.graph(true).catch(() => api.graph(false));
-    setDoc(d);
-    setDraft(d.nodes);
+    savedJson.current = JSON.stringify(d.nodes.map(strip));
+    version.current = d.version;
+    hist.current = { past: [], future: [] };
+    bodies.current = [];
+    setConflict(false);
     setErrors([]);
+    setSaveState("saved");
+    setDoc(d);
+    set(d.nodes);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  const saveNow = useCallback(async (): Promise<void> => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    if (inflight.current) await inflight.current;
+    const nodes = draftRef.current.map(strip);
+    const json = JSON.stringify(nodes);
+    if (json === savedJson.current) { setSaveState("saved"); return; }
+    const probs = localProblems(draftRef.current);
+    if (probs.length) { setSaveState("error"); setErrors(probs.map((p) => p.message)); return; }
+    setSaveState("saving");
+    const run = api.putGraph({ version: version.current, nodes })
+      .then((d) => {
+        version.current = d.version;
+        savedJson.current = json;
+        onSaved();
+        if (JSON.stringify(draftRef.current.map(strip)) === json) setSaveState("saved");
+        else { // changed again while this save was on its way (an undo, say): save that too
+          setSaveState("pending");
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => { void saveRef.current(); }, SAVE_DELAY);
+        }
+      })
+      .catch((e) => {
+        setSaveState("error");
+        if (e instanceof ApiError && e.status === 409) setConflict(true);
+        else if (e instanceof ApiError) setErrors(e.problems.length ? e.problems.map((p) => p.message) : [e.message]);
+        else setErrors([String(e)]);
+      })
+      .finally(() => { inflight.current = null; });
+    inflight.current = run;
+    await run;
+  }, [onSaved]);
+  useEffect(() => {
+    if (!doc || conflict) return;
+    if (JSON.stringify(draft.map(strip)) === savedJson.current) {
+      if (timer.current === undefined && !inflight.current) setSaveState((v) => (v === "pending" ? "saved" : v));
+      return;
+    }
+    setSaveState("pending");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { void saveNow(); }, SAVE_DELAY);
+  }, [draft, doc, conflict, saveNow]);
+  const saveRef = useRef(saveNow);
+  saveRef.current = saveNow;
+  useEffect(() => () => { if (timer.current !== undefined) void saveRef.current(); }, []); // leaving the tab: save now
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (timer.current !== undefined || inflight.current) e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
 
   const byKey = useMemo(() => new Map(draft.map((n) => [n.key, n])), [draft]);
   const name = (k: string) => byKey.get(k)?.name ?? k;
   const maxLevel = Math.max(0, ...draft.map((n) => n.level));
-  const dirty = useMemo(() => doc !== null && JSON.stringify(doc.nodes.map(strip)) !== JSON.stringify(draft.map(strip)), [doc, draft]);
   const local = useMemo(() => localProblems(draft), [draft]);
   const bad = new Set(local.map((p) => p.node));
   const q = normName(search);
   const hits = q ? draft.filter((n) => normName(n.name).includes(q)).map((n) => n.key) : [];
 
-  // ---- editing (same rules as the rows editor) ----
-  const update = (key: string, patch: Partial<GNode>) => setDraft((d) => d.map((n) => (n.key === key ? { ...n, ...patch } : n)));
+  // ---- editing ----
+  const update = (key: string, patch: Partial<GNode>, merge?: string) =>
+    change((d) => d.map((n) => (n.key === key ? { ...n, ...patch } : n)), merge);
   const connect = (parent: string, child: string) => {
     const why = edgeProblem(byKey, parent, child);
     if (why) return setErrors([why]);
@@ -107,44 +264,29 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
     const why = levelProblem(byKey, key, level);
     if (why) return setErrors([why]);
     setErrors([]);
-    update(key, { level, pos: null }); // in the rows editor it lines up at the end of its new level
+    update(key, { level });
   };
   const removeNode = async (n: GNode, choice?: "reassign" | "remove") => {
     if (choice) {
       const c = await api.choices();
       await api.putChoices({ ...c, delete_choices: { ...c.delete_choices, [n.key]: choice } });
     }
-    setDraft((d) => d.filter((x) => x.key !== n.key).map((x) => x.parents.includes(n.key)
+    change((d) => d.filter((x) => x.key !== n.key).map((x) => x.parents.includes(n.key)
       ? { ...x, parents: Array.from(new Set([...x.parents.filter((p) => p !== n.key), ...n.parents])) } : x));
     setSel(null);
     setDeleting(null);
   };
   const askDelete = (n: GNode) => {
     if (n.rb_tag_id && (doc?.counts?.[n.key]?.leaf ?? 0) > 0) setDeleting(n);
-    else removeNode(n);
-  };
-  const save = async () => {
-    if (local.length) return setErrors(local.map((p) => p.message));
-    setSaving(true);
-    try {
-      const d = await api.putGraph({ version: doc!.version, nodes: draft.map(strip) }); // band room: kept as is
-      setNotice("Saved genres.yaml");
-      setTimeout(() => setNotice(null), 2500);
-      setDoc({ ...d, counts: doc?.counts });
-      setDraft(d.nodes);
-      setErrors([]);
-      onSaved();
-    } catch (e) {
-      if (e instanceof ApiError) setErrors(e.problems.length ? e.problems.map((p) => p.message) : [e.message]);
-      else throw e;
-    } finally {
-      setSaving(false);
-    }
+    else void removeNode(n);
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, select, textarea")) return;
+      if ((e.target as HTMLElement).closest("input, select, textarea")) return; // fields keep their own undo
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+      if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
       if ((e.key === "Delete" || e.key === "Backspace") && selEdge) { unlink(...selEdge); setSelEdge(null); }
       if (e.key === "Escape") { setSel(null); setSelEdge(null); }
     };
@@ -171,6 +313,19 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
   const opts = useRef({ maxLevel, levelPull });
   opts.current = { maxLevel, levelPull };
 
+  /** Write where the bubbles are now into the draft (saved with it). */
+  const positionsOf = (d: GNode[]) => {
+    const at = new Map(bodies.current.map((b) => [b.key, b]));
+    return d.map((n) => {
+      const b = at.get(n.key);
+      if (!b) return n;
+      const pos: [number, number] = [Math.round(b.x), Math.round(b.y)];
+      return n.pos && n.pos[0] === pos[0] && n.pos[1] === pos[1] ? n : { ...n, pos };
+    });
+  };
+  const absorbRef = useRef(() => absorb(positionsOf));
+  absorbRef.current = () => absorb(positionsOf);
+
   const run = useCallback((heat: number) => {
     alpha.current = Math.max(alpha.current, heat);
     cancelAnimationFrame(raf.current);
@@ -179,26 +334,38 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
       alpha.current *= 0.97;
       setFrame((f) => f + 1);
       if (alpha.current > 0.01 || drag.current) raf.current = requestAnimationFrame(tick);
+      else { alpha.current = 0; absorbRef.current(); } // settled: remember where everything ended up
     };
     raf.current = requestAnimationFrame(tick);
   }, []);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
-  const shape = JSON.stringify(draft.map((n) => [n.key, n.level, n.parents]));
+  const lastShape = useRef("");
   useEffect(() => {
     if (!doc) return;
+    const shape = JSON.stringify(draft.map((n) => [n.key, n.level, n.parents]));
+    const structural = shape !== lastShape.current;
+    lastShape.current = shape;
     const first = !bodies.current.length;
     bodies.current = syncBodies(bodies.current, draft);
-    links.current = linksFor(bodies.current, draft);
-    if (first) { settle(bodies.current, links.current, maxLevel, levelPull); setReady(true); }
-    else run(0.3);
+    if (structural) links.current = linksFor(bodies.current, draft);
+    if (jump.current) { // undo/redo: exactly the saved picture, no settling
+      jump.current = false;
+      cancelAnimationFrame(raf.current);
+      alpha.current = 0;
+      placeFrom(bodies.current, draft);
+      setFrame((f) => f + 1);
+      return;
+    }
+    if (first) {
+      if (draft.some((n) => !n.pos)) { // genres without a spot yet: lay them out once, then keep it
+        settle(bodies.current, links.current, maxLevel, levelPull);
+        absorbRef.current();
+      }
+      setReady(true);
+    } else if (structural) run(0.3);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shape, doc]);
-  const firstPull = useRef(true);
-  useEffect(() => {
-    if (firstPull.current) { firstPull.current = false; return; }
-    run(0.6);
-  }, [levelPull, run]);
+  }, [draft, doc]);
 
   const busy = !!(drag.current?.moved || linking);
   const hlKey = busy ? null : hover;
@@ -215,15 +382,34 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
     if (a.level < b.level) connect(a.key, b.key);
     else connect(b.key, a.key);
   };
+  const toggleLevelPull = (on: boolean) => {
+    push(); // the bubbles drifting into rows (or out of them) is one undo step
+    lastMerge.current = null;
+    setLevelPull(on);
+    opts.current.levelPull = on;
+    run(0.6);
+  };
+  const rearrange = () => {
+    push();
+    lastMerge.current = null;
+    const loose = draftRef.current.map((n) => ({ ...n, pos: null, pin: false }));
+    bodies.current = syncBodies([], loose);
+    links.current = linksFor(bodies.current, loose);
+    settle(bodies.current, links.current, maxLevel, levelPull);
+    set(positionsOf(loose));
+    setFrame((f) => f + 1);
+    ctl.current?.fit();
+  };
 
   // ---- focus layout ----
+  const shapeKey = JSON.stringify(draft.map((n) => [n.key, n.parents]));
   const defaultFocus = useMemo(() => {
     const kids = new Map<string, number>();
     for (const n of draft) for (const p of n.parents) kids.set(p, (kids.get(p) ?? 0) + 1);
     const score = (n: GNode) => n.parents.length + (kids.get(n.key) ?? 0);
     return [...draft].sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))[0]?.key ?? null;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shape]);
+  }, [shapeKey]);
   const focusKey = sel ?? defaultFocus;
   const focus = useMemo(() => focusLayout(byKey, focusKey), [byKey, focusKey]);
 
@@ -231,9 +417,10 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
   const bs = bodies.current;
   const s = sel ? byKey.get(sel) : undefined;
   const bounds: Box = mode === "bubbles"
-    ? { x0: Math.min(...bs.map((b) => b.x - b.r)), y0: Math.min(...bs.map((b) => b.y - b.r)), x1: Math.max(...bs.map((b) => b.x + b.r)), y1: Math.max(...bs.map((b) => b.y + b.r + 16)) }
+    ? { x0: Math.min(...bs.map((b) => b.x - b.r)), y0: Math.min(...bs.map((b) => b.y - b.r)), x1: Math.max(...bs.map((b) => b.x + b.r)), y1: Math.max(...bs.map((b) => b.y + b.r)) }
     : focus.bounds;
   const selBody = sel ? bs.find((b) => b.key === sel) : undefined;
+  const h = hist.current;
 
   return (
     <div className="editor genre-editor">
@@ -248,17 +435,28 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && hits.length) pick(hits[0]); }} />
         <button onClick={() => setAdding(true)}>+ Add genre</button>
-        {mode === "bubbles" && (
+        {mode === "bubbles" && <>
           <label className="check"><input type="checkbox" checked={levelPull} data-testid="level-pull"
-            onChange={(e) => setLevelPull(e.target.checked)} /> Levels top to bottom</label>
-        )}
+            onChange={(e) => toggleLevelPull(e.target.checked)} /> Levels top to bottom</label>
+          <button data-testid="rearrange" onClick={rearrange}
+            title="Let go of every placed bubble and lay the whole graph out again">Re-arrange</button>
+        </>}
         <span className="spacer" />
         <SizeLegend maxLevel={maxLevel} />
-        {dirty && <span className="dirty">Unsaved changes</span>}
-        {notice && <span className="notice">{notice}</span>}
-        <button disabled={!dirty} onClick={() => { setDraft(doc.nodes); setErrors([]); setInfo(null); }}>Discard</button>
-        <button className="primary" disabled={!dirty || saving} onClick={save}>Save</button>
+        <div className="seg">
+          <button data-testid="undo" disabled={!h.past.length} onClick={undo} title={`Undo (⌘Z) · ${h.past.length} of ${HISTORY} steps`}>↶ Undo</button>
+          <button data-testid="redo" disabled={!h.future.length} onClick={redo} title="Redo (⇧⌘Z)">Redo ↷</button>
+        </div>
+        <span className={`save-state ${saveState}`} data-testid="save-state">
+          {saveState === "saved" ? "All changes saved" : saveState === "error" ? "Not saved" : "Saving…"}
+        </span>
       </div>
+      {conflict && (
+        <div className="errors" role="alert" data-testid="conflict">
+          genres.yaml was changed outside this page, so your latest change wasn't saved.{" "}
+          <button className="small" onClick={() => { void load(); }}>Reload it</button>
+        </div>
+      )}
       {info && (
         <div className="info" role="status" data-testid="graph-info">
           {info} <button className="small ghost" onClick={() => setInfo(null)}>OK</button>
@@ -305,10 +503,10 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
               const c = look(n);
               return (
                 <g key={b.key} data-node={b.key} data-testid={`bubble-${b.key}`}
-                  className={`b-node ${nodeHl(hl, b.key)} ${hits.includes(b.key) ? "hit" : ""} ${bad.has(b.key) ? "bad" : ""} ${sel === b.key ? "sel" : ""}`}
+                  className={`b-node ${nodeHl(hl, b.key)} ${hits.includes(b.key) ? "hit" : ""} ${bad.has(b.key) ? "bad" : ""} ${sel === b.key ? "sel" : ""} ${b.pinned ? "pinned" : ""}`}
                   transform={`translate(${b.x},${b.y})`}
                   onPointerEnter={() => setHover(b.key)} onPointerLeave={() => setHover(null)}
-                  onDoubleClick={() => { b.pinned = false; run(0.4); }}
+                  onDoubleClick={() => { if (n.pin) { update(n.key, { pin: false }); b.pinned = false; run(0.4); } }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     (e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -319,7 +517,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
                     const d = drag.current;
                     if (!d || d.b !== b) return;
                     if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
-                    if (!d.moved) { d.moved = true; b.pinned = true; run(0.35); }
+                    if (!d.moved) { d.moved = true; push(); lastMerge.current = null; b.pinned = true; run(0.35); }
                     const w = toWorld(e.clientX, e.clientY);
                     b.x = w.x + d.dx; b.y = w.y + d.dy;
                     alpha.current = Math.max(alpha.current, 0.25);
@@ -327,7 +525,9 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
                   onPointerUp={() => {
                     const d = drag.current;
                     drag.current = null;
-                    if (d && !d.moved) { setSel(b.key); setSelEdge(null); }
+                    if (d && !d.moved) { setSel(b.key); setSelEdge(null); return; }
+                    // the undo step was taken when the drag started; record the drop (and pin) in it
+                    if (d) absorb((dr) => positionsOf(dr.map((m) => (m.key === b.key ? { ...m, pin: true } : m))));
                   }}>
                   {sel === b.key && <circle className="b-sel" r={b.r + 6} />}
                   <circle r={b.r} fill={c.fill} stroke={c.stroke} strokeWidth={b.pinned ? 3 : 1.5} />
@@ -359,9 +559,9 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
           {s ? <>
             <FamilyChips byKey={byKey} node={s} onPick={pick} />
             <NodePanel key={s.key} node={s} all={draft} byKey={byKey} counts={doc.counts?.[s.key]}
-              onRename={(v) => update(s.key, { name: v })}
+              onRename={(v) => update(s.key, { name: v }, `name:${s.key}`)}
               onLevel={(l) => setLevel(s.key, l)}
-              onColor={(c) => update(s.key, { color: c })}
+              onColor={(c) => update(s.key, { color: c }, `color:${s.key}`)}
               onAddParent={(p) => connect(p, s.key)}
               onRemoveParent={(p) => unlink(p, s.key)}
               onDelete={() => askDelete(s)} />
@@ -370,7 +570,8 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
               <p><b>Bubbles</b> shows the whole graph. Circle size is the level: L0 biggest, the deepest level smallest. Adding a level re-spreads the sizes.</p>
               <p><b>Focus</b> shows one genre with everything above it on the left and under it on the right. Click any genre to move there.</p>
               <p>Click a genre to edit it. To link two genres, select one and drag its <b>+</b> knob onto the other: the one in the higher level becomes the parent. Click a line to unlink it.</p>
-              <p>Drag a bubble to pin it where you want it; double-click to let it go. Pins last until you leave the page.</p>
+              <p>Drag a bubble to place it; it stays there (thick outline). Double-click it to let it float again. <b>Re-arrange</b> lets go of all of them.</p>
+              <p>Everything saves by itself. <b>Undo</b> (⌘Z) goes back up to {HISTORY} changes, moves included; <b>Redo</b> is ⇧⌘Z.</p>
               <p>Hover a genre to light up its <span className="legend up">parents</span> and <span className="legend down">children</span>.</p>
               <p>Move around: drag empty space or scroll with two fingers. Pinch or ⌘-scroll to zoom.</p>
               <p>{draft.length} genres · {maxLevel + 1} levels</p>
@@ -380,7 +581,7 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
       </div>
       {adding && (
         <AddGenre all={draft} onCancel={() => setAdding(false)}
-          onAdd={(n) => { setDraft((d) => [...d, n]); setAdding(false); setSel(n.key); }} />
+          onAdd={(n) => { change((d) => [...d, n]); setAdding(false); setSel(n.key); }} />
       )}
       {deleting && (
         <Modal title={`Delete “${deleting.name}”?`} onClose={() => setDeleting(null)}>
@@ -402,16 +603,14 @@ export function GenreEditor({ onSaved }: { onSaved: () => void }) {
 }
 
 function SizeLegend({ maxLevel }: { maxLevel: number }) {
+  const scale = 13 / R_MAX;
   return (
-    <span className="size-legend" data-testid="size-legend" title="Circle size by level">
-      {Array.from({ length: maxLevel + 1 }, (_, l) => {
-        const r = (72 - (maxLevel ? (50 * l) / maxLevel : 0)) / 6;
-        return (
-          <span key={l}>
-            <svg width={26} height={26}><circle cx={13} cy={13} r={r} fill={tint(l)} stroke={ink(l)} strokeWidth={1.5} /></svg>L{l}
-          </span>
-        );
-      })}
+    <span className="size-legend" data-testid="size-legend" title={`Circle size by level (${R_MAX} down to ${R_MIN})`}>
+      {Array.from({ length: maxLevel + 1 }, (_, l) => (
+        <span key={l}>
+          <svg width={28} height={28}><circle cx={14} cy={14} r={Math.max(2, radius(l, maxLevel) * scale)} fill={tint(l)} stroke={ink(l)} strokeWidth={1.5} /></svg>L{l}
+        </span>
+      ))}
     </span>
   );
 }

@@ -136,6 +136,21 @@ def test_pos_round_trip_and_removal():
     assert gf2.dumps() == HAND
 
 
+def test_pin_round_trip_and_removal():
+    from dataclasses import replace
+    gf = GraphFile.loads(HAND)
+    gf.graph.set_pos("house", (-120, -34))
+    gf.graph.nodes["house"] = replace(gf.graph.nodes["house"], pin=True)
+    out = gf.dumps()
+    assert "    pos: [-120, -34]\n    pin: true\n" in out
+    assert GraphFile.loads(out).graph.nodes["house"].pin is True
+    gf2 = GraphFile.loads(out)
+    gf2.graph.nodes["house"] = replace(gf2.graph.nodes["house"], pin=False, pos=None)
+    assert gf2.dumps() == HAND
+    with pytest.raises(GraphFileError, match="pin must be"):
+        GraphFile.loads(out.replace("pin: true", "pin: yes please"))
+
+
 def test_bad_pos_rejected():
     bad = HAND.replace("    name: House\n", "    name: House\n    pos: left\n")
     with pytest.raises(GraphFileError, match="pos must be"):

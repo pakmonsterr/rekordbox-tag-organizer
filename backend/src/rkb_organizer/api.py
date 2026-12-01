@@ -53,7 +53,8 @@ class NodeIn(BaseModel):
     level: int
     parents: list[str] = Field(default_factory=list)
     color: str | None = None
-    pos: list[float] | None = None  # UI-only [x, y]
+    pos: list[float] | None = None  # UI-only bubble centre [x, y]
+    pin: bool = False  # UI-only: placed by hand
 
 
 class GraphIn(BaseModel):
@@ -173,7 +174,7 @@ def graph_json(g: Graph, version: str | None) -> dict:
         "managed_groups": {str(k): v for k, v in sorted(g.managed_groups.items())},
         "bands": {str(k): dict(zip(("top", "bottom", "left", "right"), v)) for k, v in sorted(g.bands.items())},
         "nodes": [{"key": n.key, "name": n.name, "level": n.level, "parents": list(n.parents),
-                   "rb_tag_id": n.rb_tag_id, "color": n.color, "pos": list(n.pos) if n.pos else None} for n in g.nodes.values()],
+                   "rb_tag_id": n.rb_tag_id, "color": n.color, "pos": list(n.pos) if n.pos else None, "pin": n.pin} for n in g.nodes.values()],
     }
 
 
@@ -329,7 +330,7 @@ def create_app(st: AppState) -> FastAPI:
             keep = old.nodes[n.key].rb_tag_id if n.key in old.nodes else None
             nodes[n.key] = Node(n.key, n.name.strip(), n.level, tuple(n.parents), keep,
                                 n.color.lower() if n.color else None,
-                                _pos(n.pos))
+                                _pos(n.pos), n.pin)
         bands = dict(old.bands)
         if body.bands is not None:
             bands = {}
@@ -416,7 +417,7 @@ def create_app(st: AppState) -> FastAPI:
                 raise HTTPException(422, {"error": f"tag {n.rb_tag_id} does not exist"})
             nodes[n.key] = Node(n.key, n.name.strip(), n.level, tuple(n.parents), n.rb_tag_id,
                                 n.color.lower() if n.color else None,
-                                _pos(n.pos))
+                                _pos(n.pos), n.pin)
         g = Graph(nodes, body.group_prefix)
         try:
             sync.save_import(st.paths, g, overwrite=body.overwrite)

@@ -215,18 +215,23 @@ Restore (R-SAFE-6): process check → copy the current database to `backups/<ts>
 ## 9. UI screens
 
 1. **Status banner** (always shown): compatibility OK / read-only + why; rekordbox running indicator.
-2. **Genre editor (Genres tab, owner pick 2026-11-30)**: two views of the same draft, switched in the toolbar.
-   - **Bubbles**: a deterministic force layout (`frontend/src/bubbles.ts`). Circle size shows the level: L0 has radius 72, the deepest level 22, and the levels in between are spread evenly, so a new level takes the smallest size and the in-between levels step up. To link two genres, select one and drag its **+** knob onto the other; the genre in the higher level becomes the parent, and same-level pairs are refused. Click a line to unlink it (Delete also works). Drag a bubble to pin it and double-click to release it. Pins only last for the session, and bubble positions aren't saved.
-   - **Focus**: the selected genre with its ancestors to the left and its descendants to the right, one column per level. Click any genre to move there.
-   - **Side panel**: the selected genre's family as chips (above / under, by level), plus the same edit fields as below.
-   - **Rules**: the same as the rows editor (minimal parents, level rules, the delete choice).
-   - **Saving**: never changes `pos` or `bands`; it sends `pos` back unchanged and omits `bands`.
-   - Hovering a genre highlights its ancestors in blue and its descendants in orange.
-2b. **Rows editor ("Rows (old)" tab, kept for now)**: layered bands per level, each with its own tint (elkjs layered + layer constraints). Add, rename and delete nodes. Drag from a node's *out* port to another node's *in* port to make the second a child. Lines behave like cables: drag a line's child end off and drop it on empty canvas to unlink (orphan), or onto another genre to re-plug it; click a line to select it (then its parent end is grabbable too, or Delete/Unlink removes it). Re-plugs follow the same cycle/level rules. Parents stay minimal: adding a parent drops any existing parent that is already its ancestor (house → tech house removes EDM → tech house), and adding a parent that's already implied through another is a no-op; either way a note says what happened. Drag a node into another band to change its level; dropping it into a parent's or child's level (or past them) is refused with a warning, and a drop zone below the last band creates a new level. Pressing on an in port that has cables plugged in pulls one out (with several, the one whose parent lies in the drag direction). Drag a node anywhere inside its band to arrange it, gaps allowed; while dragging, the genres in the band under it slide sideways out of its way (and back when it moves on). Once arranged, every genre keeps a saved spot as an optional UI-only `pos: [x, y-in-band]` in genres.yaml (never sent to rekordbox); Each band's top, bottom, left and right edge can be dragged out for extra room (double-click an edge to reset), saved as an optional UI-only top-level `bands: {level: {top, bottom, left, right}}`. Auto-arrange clears positions and band room. Hovering a genre highlights its ancestors and their links in blue and its descendants in orange, and fades the rest. Level also editable from the side panel. Per-node display color. Search, per-node counts (R-GRAPH-8), validation errors shown inline.
+2. **Genre editor (Genres tab, owner picks 2026-11-30)**: two views of the same graph, switched in the toolbar.
+   - **Bubbles**: a deterministic force layout (`frontend/src/bubbles.ts`).
+     - Circle size shows the level. L0 has radius 100 and the deepest level 18; each level is the same fraction of the one above. A new level takes 18 and the levels in between are re-spread.
+     - Each name is fitted inside its circle: the biggest font that fits, on up to 4 lines.
+     - To link two genres, select one and drag its **+** knob onto the other; the genre in the higher level becomes the parent, and same-level pairs are refused. Click a line to unlink it.
+     - Dragging a bubble places it: it gets `pin: true` and the layout never moves it again. Double-click to release it. **Re-arrange** releases every bubble and lays the graph out again. Where every bubble sits is saved as UI-only `pos: [x, y]` (the bubble centre, any sign) in genres.yaml and is never sent to rekordbox. The first open lays out any genres without a `pos`, then saves them.
+   - **Focus**: the selected genre with its ancestors to the left and its descendants to the right, one column per level.
+   - **Side panel**: the family chips plus the edit fields.
+   - **Rules**: minimal parents, level rules, the delete choice.
+   - **Saving**: there is no Save button. Every change saves automatically about 0.6 s later. A 409 (file changed elsewhere) stops saving and offers a reload.
+   - **Undo / Redo** (⌘Z / ⇧⌘Z) go back up to 15 changes, bubble moves included. Typing into one field counts as one step. History starts fresh on each visit.
+   - The UI is dark by default (light is opt-in), and there's no Quit button: the server stops after 2 h without a heartbeat.
+   - The old row editor (bands, `bands:`, band-relative `pos`) was removed. The real file's old `pos`/`bands` were cleared, with a backup at genres.before-bubbles.yaml.
 3. **Import wizard**: table of existing groups and tags → tick, set level, set parents.
 4. **Sync preview**: totals; grouped by tag operations / tracks; expand to see per-track before → after; warnings section; Confirm button disabled while rekordbox runs or in read-only mode.
 5. **Sync log / Restore**.
-6. **Quit** button (header), R-LAUNCH-3.
+6. ~~**Quit** button (header), R-LAUNCH-3.~~ Removed at the owner's request (2026-11-30). `POST /api/quit` stays for the launcher; otherwise the server stops after 2 h without a heartbeat.
 
 ## 10. Launcher (R-LAUNCH)
 

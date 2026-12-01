@@ -1,12 +1,12 @@
-// Light by default (owner preference); dark is opt-in and remembered in this browser.
+// Dark by default (owner preference, 2026-11-30); light is opt-in and remembered in this browser.
 export type Theme = "light" | "dark";
 const KEY = "rkb-theme";
 
 export function savedTheme(): Theme {
   try {
-    return localStorage.getItem(KEY) === "dark" ? "dark" : "light";
+    return localStorage.getItem(KEY) === "light" ? "light" : "dark";
   } catch {
-    return "light";
+    return "dark";
   }
 }
 

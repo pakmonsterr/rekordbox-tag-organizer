@@ -95,18 +95,3 @@ export function PanZoom(props: {
     </div>
   );
 }
-
-/** Words of a name over up to three lines that fit `width` at font size `fs`, or null if they don't. */
-export function wrapName(name: string, width: number, fs: number): string[] | null {
-  const per = Math.max(1, Math.floor(width / (fs * 0.56)));
-  const out: string[] = [];
-  let cur = "";
-  for (const w of name.split(/\s+/)) {
-    if (w.length > per) return null;
-    if (!cur) cur = w;
-    else if ((cur + " " + w).length <= per) cur += " " + w;
-    else { out.push(cur); cur = w; }
-  }
-  if (cur) out.push(cur);
-  return out.length <= 3 ? out : null;
-}

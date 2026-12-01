@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Status } from "./api";
-import { GraphEditor } from "./components/GraphEditor";
 import { HistoryPage } from "./components/HistoryPage";
 import { ImportWizard } from "./components/ImportWizard";
 import { GenreEditor } from "./components/GenreEditor";
@@ -8,14 +7,13 @@ import { StatusBanner } from "./components/StatusBanner";
 import { SyncPage } from "./components/SyncPage";
 import { applyTheme, savedTheme, type Theme } from "./theme";
 
-type Tab = "graph" | "rows" | "sync" | "history";
-const LABEL: Record<Tab, string> = { graph: "Genres", rows: "Rows (old)", sync: "Sync", history: "History" };
+type Tab = "graph" | "sync" | "history";
+const LABEL: Record<Tab, string> = { graph: "Genres", sync: "Sync", history: "History" };
 
 export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [tab, setTab] = useState<Tab>("graph");
   const [gen, setGen] = useState(0); // bump to reload child pages
-  const [stopped, setStopped] = useState(false);
   const [theme, setTheme] = useState<Theme>(savedTheme);
   const toggleTheme = () => {
     const t: Theme = theme === "light" ? "dark" : "light";
@@ -30,13 +28,7 @@ export function App() {
     return () => clearInterval(t);
   }, [refresh]);
 
-  const quit = async () => {
-    await api.quit().catch(() => undefined);
-    setStopped(true);
-  };
   const bump = () => { setGen((g) => g + 1); refresh(); };
-
-  if (stopped) return <div className="stopped"><h1>rkb organizer has stopped.</h1><p>You can close this tab.</p></div>;
 
   return (
     <div className="app">
@@ -44,9 +36,8 @@ export function App() {
         <h1>rkb organizer</h1>
         {status?.graph_exists && (
           <nav>
-            {(["graph", "rows", "sync", "history"] as Tab[]).map((t) => (
-              <button key={t} className={tab === t ? "tab on" : "tab"} onClick={() => setTab(t)}
-                title={t === "rows" ? "The previous editor, with levels as rows. Kept for now." : undefined}>{LABEL[t]}</button>
+            {(["graph", "sync", "history"] as Tab[]).map((t) => (
+              <button key={t} className={tab === t ? "tab on" : "tab"} onClick={() => setTab(t)}>{LABEL[t]}</button>
             ))}
           </nav>
         )}
@@ -55,7 +46,6 @@ export function App() {
           title={theme === "light" ? "Switch to dark" : "Switch to light"}>
           {theme === "light" ? "Dark mode" : "Light mode"}
         </button>
-        <button className="ghost" data-testid="quit" onClick={quit}>Quit</button>
       </header>
       <StatusBanner status={status} onChange={refresh} />
       <main>
@@ -63,8 +53,6 @@ export function App() {
           <ImportWizard onDone={bump} />
         ) : tab === "graph" ? (
           <GenreEditor key={gen} onSaved={refresh} />
-        ) : tab === "rows" ? (
-          <GraphEditor key={gen} onSaved={refresh} />
         ) : tab === "sync" ? (
           <SyncPage key={gen} onSynced={refresh} />
         ) : (

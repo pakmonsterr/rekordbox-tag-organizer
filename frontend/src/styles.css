@@ -80,56 +80,19 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .zoombar { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .zoombar button { border: none; border-radius: 0; padding: 5px 10px; min-width: 32px; }
 .zoombar button + button { border-left: 1px solid var(--line); }
-.zoombar .zoom-pct { min-width: 56px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.zoombar .zoom-pct { min-width: 56px; font-variant-numeric: tabular-nums; color: var(--muted); align-self: center; text-align: center; }
 .notice { color: var(--ok); font-size: 12px; }
 .info { padding: 8px 16px; background: var(--drop-ok); border-bottom: 1px solid var(--line); font-size: 13px; }
 .info button { margin-left: 8px; }
 .editor-body { flex: 1; display: flex; min-height: 0; }
-.canvas { flex: 1; min-width: 0; }
 .side { width: 290px; border-left: 1px solid var(--line); background: var(--panel); padding: 16px; overflow: auto; }
 .hint p { color: var(--muted); margin: 0 0 10px; }
-.band { position: absolute; left: 0; top: 0; z-index: -1; background: var(--band); border-top: 1px solid var(--line); pointer-events: none; }
-.band.tint-0 { background: var(--band-0); }
-.band.tint-1 { background: var(--band-1); }
-.band.tint-2 { background: var(--band-2); }
-.band.tint-3 { background: var(--band-3); }
-.band.tint-4 { background: var(--band-4); }
-.band.tint-5 { background: var(--band-5); }
-.band.tint-6 { background: var(--band-6); }
-.band.band-new { background: transparent; border: 1.5px dashed var(--line); }
-.band.drop-ok { box-shadow: inset 0 0 0 9999px var(--drop-ok); outline: 2px solid var(--accent); outline-offset: -2px; }
-.band.drop-bad { box-shadow: inset 0 0 0 9999px var(--drop-bad); outline: 2px solid var(--bad); outline-offset: -2px; }
-.canvas { position: relative; }
 .drag-tip { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; font-size: 13px; pointer-events: none; z-index: 10; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
 .drag-tip.ok { background: var(--panel); color: var(--ink); border: 1px solid var(--accent); }
 .drag-tip.bad { background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad); }
-.react-flow__node.dragging .genre { box-shadow: 0 8px 24px rgba(0,0,0,.3); cursor: grabbing; }
-.genre { cursor: grab; }
-.react-flow__handle.port { width: 12px; height: 12px; border: 2px solid var(--panel); background: var(--muted); }
-.react-flow__handle.port.out { background: var(--accent); }
-.react-flow__handle.port:hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
-.react-flow__handle.port.connectingto, .react-flow__handle.port.valid { background: var(--ok); }
-.band-label { position: absolute; left: 8px; top: 6px; font-size: 11px; color: var(--muted); }
-.genre {
-  width: 180px; height: 58px; padding: 8px 14px; border-radius: 18px; border: 1.5px solid var(--line);
-  background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.06);
-}
-.genre.sel { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
-.genre.hit { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
-.genre.bad { border-color: var(--bad); }
-.genre-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.genre-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
-.genre.colored .genre-meta { color: inherit; opacity: 0.75; }
-.genre.colored.hit { filter: brightness(1.1); }
-.react-flow__node-genre { border-radius: 18px; }
 .color-row { display: flex; align-items: center; gap: 6px; }
 .color-row input[type="color"] { width: 40px; height: 30px; padding: 2px; cursor: pointer; }
 .color-row .hex { width: 96px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
-.react-flow { --xy-background-color: transparent; --xy-controls-button-background-color: var(--panel); --xy-controls-button-background-color-hover: var(--bg); --xy-controls-button-color: var(--ink); --xy-controls-button-color-hover: var(--ink); --xy-controls-button-border-color: var(--line); --xy-edge-stroke: var(--muted); --xy-handle-background-color: var(--muted); }
-.react-flow__controls button { background: var(--panel); color: var(--ink); fill: var(--ink); border-color: var(--line); padding: 5px; border-radius: 0; }
-.react-flow__controls button svg { fill: var(--ink); }
-.react-flow__edge-path { stroke: var(--muted); }
-
 
 .panel .field { margin-bottom: 12px; }
 .panel .field > span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
@@ -167,41 +130,13 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .pill.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
 .pill.failed { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
 .pill.restored { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
-.stopped { padding: 40px; }
 
-.react-flow__edge.edge-sel .react-flow__edge-path, .react-flow__edge.selected .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.5; }
-.react-flow__edge:hover .react-flow__edge-path { stroke: var(--ink); }
-.react-flow__edgeupdater { cursor: grab; }
 .drag-tip[data-testid="edge-tip"] { pointer-events: auto; }
 
-/* Space held: everything on the canvas lets the pointer through to the pane, so a drag pans */
-.canvas.space-pan .react-flow__nodes *,
-.canvas.space-pan .react-flow__edges *,
-.canvas.space-pan .react-flow__node,
-.canvas.space-pan .react-flow__edge { pointer-events: none !important; }
-.canvas.space-pan .react-flow__pane { cursor: grab; }
-.canvas.space-pan .react-flow__pane.dragging { cursor: grabbing; }
-
 /* hover: a genre's ancestors (parents) and descendants (children) light up, the rest fades */
-.genre { transition: opacity .12s, box-shadow .12s; }
-.genre.hl-self { box-shadow: 0 0 0 3px var(--ink); }
-.genre.hl-up { box-shadow: 0 0 0 3px var(--hl-up); }
-.genre.hl-down { box-shadow: 0 0 0 3px var(--hl-down); }
-.genre.hl-dim { opacity: .35; }
-.react-flow__edge.hl-up .react-flow__edge-path { stroke: var(--hl-up); stroke-width: 2.5px; }
-.react-flow__edge.hl-down .react-flow__edge-path { stroke: var(--hl-down); stroke-width: 2.5px; }
-.react-flow__edge.hl-dim { opacity: .15; }
 .legend { font-weight: 600; }
 .legend.up { color: var(--hl-up); }
 .legend.down { color: var(--hl-down); }
-
-/* band edges you can drag out to give a level more room */
-.band-h { position: absolute; pointer-events: auto; z-index: 1; }
-.band-h.top { left: 0; right: 0; top: 0; height: 7px; cursor: ns-resize; }
-.band-h.bottom { left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
-.band-h.left { top: 7px; bottom: 7px; left: 0; width: 8px; cursor: ew-resize; }
-.band-h.right { top: 7px; bottom: 7px; right: 0; width: 8px; cursor: ew-resize; }
-.band-h:hover, .band-h:active { background: var(--accent); opacity: .35; }
 
 /* stronger level colours (circle outlines in the genre editor) */
 :root {
@@ -220,7 +155,6 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .seg button { border: none; border-radius: 0; background: var(--panel); color: var(--muted); }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button.on { background: var(--accent); color: var(--accent-ink); }
-.genre-editor .toolbar label.check { margin: 0; font-size: 13px; }
 .b-edge { fill: none; stroke: var(--muted); stroke-opacity: .45; stroke-width: 1.4; transition: stroke-opacity .15s; pointer-events: none; }
 .b-edge.hl-up { stroke: var(--hl-up); stroke-opacity: 1; stroke-width: 2.6; }
 .b-edge.hl-down { stroke: var(--hl-down); stroke-opacity: 1; stroke-width: 2.6; }
@@ -258,3 +192,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .chip.fam { padding: 1px 8px; cursor: pointer; }
 .chip.fam.up { border-color: var(--hl-up); }
 .chip.fam.down { border-color: var(--hl-down); }
+.save-state { font-size: 12px; color: var(--muted); min-width: 110px; text-align: right; }
+.save-state.saved { color: var(--ok); }
+.save-state.error { color: var(--bad); font-weight: 600; }
+.seg button:disabled { opacity: .45; }

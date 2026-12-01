@@ -134,7 +134,7 @@ class GraphFile:
             if not isinstance(spec, dict):
                 probs.append((ln, f"node '{key}' must be a mapping"))
                 continue
-            unknown = set(spec) - {"name", "level", "parents", "rb_tag_id", "color", "pos"}
+            unknown = set(spec) - {"name", "level", "parents", "rb_tag_id", "color", "pos", "pin"}
             if unknown:
                 probs.append((ln, f"node '{key}': unknown field(s) {sorted(unknown)}"))
             name = spec.get("name", key)
@@ -143,6 +143,7 @@ class GraphFile:
             tag = spec.get("rb_tag_id")
             color = spec.get("color")
             pos = spec.get("pos")
+            pin = spec.get("pin", False)
             if not isinstance(name, str):
                 probs.append((_line(spec, "name") or ln, f"node '{key}': name must be text"))
                 continue
@@ -161,8 +162,11 @@ class GraphFile:
                     probs.append((_line(spec, "pos") or ln, f"node '{key}': pos must be [x, y] numbers"))
                     continue
                 pos = (round(pos[0]), round(pos[1]))
+            if not isinstance(pin, bool):
+                probs.append((_line(spec, "pin") or ln, f"node '{key}': pin must be true or false"))
+                continue
             nodes[key] = Node(key, name, level, tuple(parents),
-                              None if tag is None else str(tag), color, pos)
+                              None if tag is None else str(tag), color, pos, pin)
         if probs:
             raise GraphFileError(path, probs)
 
@@ -238,6 +242,8 @@ class GraphFile:
                     spec["color"] = n.color
                 if n.pos is not None:
                     spec["pos"] = _flow(list(n.pos))
+                if n.pin:
+                    spec["pin"] = True
                 nodes[key] = spec
                 continue
             if spec.get("name", key) != n.name:
@@ -264,6 +270,11 @@ class GraphFile:
                     del spec["pos"]
                 else:
                     spec["pos"] = _flow(list(n.pos), like=cur_pos)
+            if bool(spec.get("pin", False)) != n.pin:
+                if n.pin:
+                    spec["pin"] = True
+                else:
+                    del spec["pin"]
 
     def dumps(self) -> str:
         self._sync_doc()

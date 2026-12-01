@@ -323,7 +323,14 @@ def test_graph_pos(env: Env):
     assert r.status_code == 200
     assert next(n for n in r.json()["nodes"] if n["key"] == "kpop")["pos"] == [10, 53]
     assert "pos: [10, 53]" in env.paths.graph_file.read_text()
-    bad = [dict(n, pos=[1, -5]) if n["key"] == "kpop" else n for n in r.json()["nodes"]]
+    # bubble centres can be anywhere, negative too; pin marks a hand-placed bubble
+    moved = [dict(n, pos=[-140, -5], pin=True) if n["key"] == "kpop" else n for n in r.json()["nodes"]]
+    r = env.put("/api/graph", json={"version": r.json()["version"], "nodes": moved})
+    assert r.status_code == 200
+    kp = next(n for n in r.json()["nodes"] if n["key"] == "kpop")
+    assert (kp["pos"], kp["pin"]) == ([-140, -5], True)
+    assert "pos: [-140, -5]\n    pin: true" in env.paths.graph_file.read_text()
+    bad = [dict(n, pos=[1, 2, 3]) if n["key"] == "kpop" else n for n in r.json()["nodes"]]
     assert env.put("/api/graph", json={"version": r.json()["version"], "nodes": bad}).status_code == 422
     # pos is display-only: the sync plan doesn't change because of it
     assert env.post("/api/sync/preview").status_code == 200

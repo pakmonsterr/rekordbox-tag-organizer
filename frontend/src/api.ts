@@ -3,7 +3,8 @@
 export type GNode = {
   key: string; name: string; level: number; parents: string[]; rb_tag_id: string | null;
   color?: string | null; // UI-only "#rrggbb"
-  pos?: [number, number] | null; // UI-only spot: x, and y from the top of its level's band
+  pos?: [number, number] | null; // UI-only bubble centre [x, y]
+  pin?: boolean; // UI-only: placed by hand, the layout never moves it
 };
 /** UI-only extra room around a level's band, in canvas px. */
 export type BandSpace = { top: number; bottom: number; left: number; right: number };

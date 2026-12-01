@@ -10,8 +10,6 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@xyflow/react": "13.0.3",
-    "elkjs": "0.12.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

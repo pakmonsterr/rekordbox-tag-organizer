@@ -2,13 +2,14 @@
 // Deterministic (no randomness), so the same graph always opens on the same picture.
 import type { GNode } from "./api";
 
-export const R_MAX = 72, R_MIN = 22;
+export const R_MAX = 100, R_MIN = 18;
 /**
- * Circle radius for a level: L0 is biggest (R_MAX), the deepest level smallest (R_MIN), the rest
- * evenly in between. A new level takes R_MIN and the levels in between step up to make room.
+ * Circle radius for a level: L0 is biggest (R_MAX), the deepest level smallest (R_MIN). Each level
+ * is the same fraction of the one above, so the steps are clearly visible. A new level takes R_MIN
+ * and the levels in between are re-spread.
  */
 export function radius(level: number, maxLevel: number, rMax = R_MAX, rMin = R_MIN) {
-  return maxLevel <= 0 ? rMax : rMax - ((rMax - rMin) * level) / maxLevel;
+  return maxLevel <= 0 ? rMax : rMax * (rMin / rMax) ** (level / maxLevel);
 }
 
 export type Body = { key: string; level: number; x: number; y: number; vx: number; vy: number; r: number; pinned: boolean };
@@ -54,7 +55,8 @@ const hash = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.char
 
 /**
  * Bodies for `nodes`, reusing `prev` where a genre already has one (so editing doesn't reshuffle
- * the picture). A new genre starts next to its first parent.
+ * the picture). A genre with a saved spot (`pos`) starts there; a new one starts next to its first
+ * parent; on a first layout without saved spots, genres start on a spiral.
  */
 export function syncBodies(prev: Body[], nodes: GNode[]): Body[] {
   const maxLevel = Math.max(0, ...nodes.map((n) => n.level));
@@ -63,17 +65,29 @@ export function syncBodies(prev: Body[], nodes: GNode[]): Body[] {
   const sorted = fresh ? [...nodes].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)) : nodes;
   return sorted.map((n, i) => {
     const r = radius(n.level, maxLevel);
+    const pinned = !!n.pin;
     const b = old.get(n.key);
-    if (b) { b.level = n.level; b.r = r; return b; }
+    if (b) { b.level = n.level; b.r = r; b.pinned = pinned; return b; }
+    const at = (x: number, y: number): Body => ({ key: n.key, level: n.level, x, y, vx: 0, vy: 0, r, pinned });
+    if (n.pos) return at(n.pos[0], n.pos[1]);
     if (fresh) {
-      const a = i * 2.39996, rr = 60 + n.level * 130 + (i % 5) * 12;
-      return { key: n.key, level: n.level, x: Math.cos(a) * rr, y: Math.sin(a) * rr, vx: 0, vy: 0, r, pinned: false };
+      const a = i * 2.39996, rr = 70 + n.level * 150 + (i % 5) * 14;
+      return at(Math.cos(a) * rr, Math.sin(a) * rr);
     }
     const p = n.parents.map((k) => old.get(k)).find(Boolean);
     const a = (hash(n.key) % 628) / 100;
     const d = (p?.r ?? 0) + r + 30;
-    return { key: n.key, level: n.level, x: (p?.x ?? 0) + Math.cos(a) * d, y: (p?.y ?? 0) + Math.sin(a) * d, vx: 0, vy: 0, r, pinned: false };
+    return at((p?.x ?? 0) + Math.cos(a) * d, (p?.y ?? 0) + Math.sin(a) * d);
   });
+}
+
+/** Put every body back on its saved spot (after undo/redo). */
+export function placeFrom(bodies: Body[], nodes: GNode[]) {
+  const by = new Map(nodes.map((n) => [n.key, n]));
+  for (const b of bodies) {
+    const p = by.get(b.key)?.pos;
+    if (p) { b.x = p[0]; b.y = p[1]; b.vx = b.vy = 0; }
+  }
 }
 
 export function linksFor(bodies: Body[], nodes: GNode[]): Link[] {
