@@ -128,3 +128,12 @@ Question (owner): can the app sync while rekordbox is open, instead of needing i
 - Writes follow the My Tag USN pattern (§3): `localUpdateCount` +1, `rb_local_usn` and `updated_at` stamped on the row.
 - **UNVERIFIED [HITL]:** that rekordbox 6/7 show the edited comment after a relaunch and keep it. Like P2.4 for My Tags, the owner should check this on the first real sync with the setting on (look at a few tracks' Comments column, relaunch, look again). If rekordbox doesn't show it, turn the setting off and sync again (the lists come off), or restore that sync's backup.
 
+## 10. Why the app's My Tags don't show in rekordbox's filter (investigated 2026-12-05)
+
+- **Symptom (owner):** genres written by the app don't appear in rekordbox's track filter, or as options for "MyTag =" in intelligent playlists.
+- **MED (third-party sources, but it fits the symptom exactly):** rekordbox's track filter, intelligent playlists and CDJs only use the first **4 My Tag categories** (groups). A Pioneer forum reply also says each category holds at most **50 tags**. Not stated in Pioneer's own manual as far as we found.
+- **HIGH (observed on a temp copy):** the owner's 4 categories are Genre (ID 1), Elements (2), Situation (3) and pools (4). The app's groups "Genre L0"–"Genre L3" are categories 5–8 (`Seq` 5–8), so rekordbox ignores them there. They still show in the My Tag panel.
+- **HIGH:** not a row-format problem. The app's `djmdMyTag` and `djmdSongMyTag` rows are identical in format to rows rekordbox wrote itself (§3, P2.4).
+- **Moving genres into the 4 slots doesn't fit:** 76 genres (L0: 2, L1: 13, L2: 43, L3: 18) against at most 4 categories × 50 tags, and the slots hold the owner's other categories. **Owner decision (2026-12-05):** don't move them. Genres in track Comments (R-SYNC-11, §9) is the way genres become usable in the filter and intelligent playlists ("Comments contains …"). The My Tag groups stay as they are.
+- **Caveat:** "contains" is a substring match, so "Comments contains House" also matches "Bass House, Bass, EDM", and "Techno" matches "Hard Techno". The current list format ("House, Tech House, …") has this problem; a format with a delimiter on both sides (e.g. "[House] [Tech House]") wouldn't. Raised with the owner.
+
