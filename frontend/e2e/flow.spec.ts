@@ -65,13 +65,18 @@ test.describe.serial("main path", () => {
     await expect(page.getByTestId("link-tech-house-groove")).toHaveCount(1);
 
     // the same level as its parent is refused
+    // typing alone changes nothing: the level is read on Enter
+    await page.getByLabel("Level", { exact: true }).fill("");
     await page.getByLabel("Level", { exact: true }).fill("1");
+    await expect(page.getByTestId("graph-errors")).toHaveCount(0);
+    await page.getByLabel("Level", { exact: true }).press("Enter");
     await expect(page.getByTestId("graph-errors")).toContainText("can't be in the same level as its parent");
     await expect(page.getByLabel("Level", { exact: true })).toHaveValue("2");
     // one deeper: a new level, and every size re-spreads
     const r = (k: string) => page.getByTestId(`bubble-${k}`).locator("circle").last().getAttribute("r").then(Number);
     const before = await r("tech-house");
     await page.getByLabel("Level", { exact: true }).fill("3");
+    await page.getByLabel("Level", { exact: true }).press("Enter");
     await expect(page.getByTestId("size-legend").locator("span")).toHaveCount(4);
     await expect.poll(() => r("tech-house")).toBeGreaterThan(before); // L1 steps up to make room
     expect(await r("groove")).toBeCloseTo(18, 5);

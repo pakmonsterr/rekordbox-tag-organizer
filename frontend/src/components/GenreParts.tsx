@@ -32,8 +32,7 @@ export function NodePanel(p: {
     <div className="panel" data-testid="node-panel">
       <label>Name<input aria-label="Name" value={node.name} onChange={(e) => p.onRename(e.target.value)} /></label>
       <label>Level
-        <input aria-label="Level" type="number" min={0} value={node.level}
-          onChange={(e) => p.onLevel(Math.max(0, parseInt(e.target.value || "0", 10)))} />
+        <LevelInput key={node.key} level={node.level} onLevel={p.onLevel} />
       </label>
       <div className="field">
         <span>Color</span>
@@ -71,6 +70,30 @@ export function NodePanel(p: {
         <div className="muted">{node.rb_tag_id ? `tag ${node.rb_tag_id}` : "created at next sync"}</div></div>
       <button className="danger" onClick={p.onDelete}>Delete genre</button>
     </div>
+  );
+}
+
+/**
+ * The level is only read when Enter is pressed, so the owner can clear the box and type a new
+ * number without every keystroke (an empty box, the "1" of "12") being saved. Escape or leaving
+ * the box puts the current level back.
+ */
+function LevelInput({ level, onLevel }: { level: number; onLevel: (l: number) => void }) {
+  const [text, setText] = useState(String(level));
+  useEffect(() => setText(String(level)), [level]);
+  const commit = () => {
+    const v = parseInt(text, 10);
+    setText(String(level)); // shows the real level if the change is refused
+    if (/^\s*\d+\s*$/.test(text) && v !== level) onLevel(v);
+  };
+  return (
+    <input aria-label="Level" type="number" min={0} value={text} title="Press Enter to apply"
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        else if (e.key === "Escape") setText(String(level));
+      }}
+      onBlur={() => setText(String(level))} />
   );
 }
 
