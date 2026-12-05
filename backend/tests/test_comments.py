@@ -23,7 +23,18 @@ from .test_sync import FREE, apps, imported, paths  # noqa: F401  (fixtures)
 
 def test_genre_list_most_specific_first():
     assert genre_list(sample(), {"tech-house", "house", "techno", "electronic"}) == \
-        "Tech House, House, Techno, Electronic"
+        "[Tech House] [House] [Techno] [Electronic]"
+
+
+def test_brackets_make_contains_exact():
+    """research §10: "Comments contains [House]" must not match Bass House."""
+    g = sample()
+    g.add_node("Bass House", 2, ["house"], key="bass-house")
+    g.add_node("Hard Techno", 2, ["techno"], key="hard-techno")
+    only = genre_list(g, {"bass-house", "hard-techno"})
+    assert only == "[Bass House] [Hard Techno]"
+    assert "[House]" not in only and "[Techno]" not in only
+    assert "[House]" in genre_list(g, g.closure(["bass-house"]))
 
 
 def test_empty_comment_gets_just_the_list():
@@ -73,15 +84,15 @@ def test_planner_on_off_toggle():
 
     p = w.sync(genre_comments=True)
     assert p.summary()["comments_changed"] == 2
-    assert comment(w, "t1") == "Tech House, House, Techno, Electronic"
-    assert comment(w, "t2") == "my cue | Deep House, House, Electronic"
+    assert comment(w, "t1") == "[Tech House] [House] [Techno] [Electronic]"
+    assert comment(w, "t2") == "my cue | [Deep House] [House] [Electronic]"
     assert comment(w, "t3") == ""
     assert w.plan(genre_comments=True).is_noop
 
     # a genre change rewrites the list
     w.tag("t1", "deep-house")
     w.sync(genre_comments=True)
-    assert comment(w, "t1") == "Deep House, Tech House, House, Techno, Electronic"
+    assert comment(w, "t1") == "[Deep House] [Tech House] [House] [Techno] [Electronic]"
 
     # off: every list comes off, the owner's text stays
     p = w.sync(genre_comments=False)
@@ -98,7 +109,7 @@ def test_planner_warns_on_edited_list_and_untagged_track_loses_it():
     w.tag("t2", "techno")
     w.sync(genre_comments=True)
     t = w.lib.state.tracks["t1"]
-    w.lib.state.tracks["t1"] = t.__class__(t.id, t.title, t.path, "House, Electronic (check)")
+    w.lib.state.tracks["t1"] = t.__class__(t.id, t.title, t.path, "[House] [Electronic] (check)")
     w.untag("t2", "techno", "electronic")
     p = w.plan(genre_comments=True)
     assert [c.track for c in p.comments] == ["t2"]
