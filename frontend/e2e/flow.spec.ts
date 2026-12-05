@@ -341,6 +341,35 @@ test.describe.serial("main path", () => {
     expect(yaml()).toMatch(/managed_groups:\n\s+0: /);
   });
 
+  test("R-SYNC-11 genres in track comments: on writes the lists, off takes them off", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Sync", exact: true }).click();
+    await expect(page.getByTestId("confirm-why")).toHaveText("Already in sync.");
+    const toggle = page.getByTestId("genre-comments");
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    const changes = page.getByTestId("comment-changes");
+    await expect(changes).toContainText("Track comments (");
+    await expect(page.getByTestId("sync-summary")).toContainText("track comments changed");
+    // the owner's own comment stays in front of the list
+    await expect(changes.locator("tbody tr").first().locator("td.add")).not.toBeEmpty();
+    await page.getByTestId("confirm").click();
+    await page.getByTestId("confirm-yes").click();
+    await expect(page.getByText(/Synced\. Backup:/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("confirm-why")).toHaveText("Already in sync.");
+    await expect(changes).toHaveCount(0);
+
+    await page.reload();
+    await page.getByRole("button", { name: "Sync", exact: true }).click();
+    await expect(toggle).toBeChecked(); // remembered
+    await toggle.uncheck();
+    await expect(changes).toContainText("Track comments (");
+    await page.getByTestId("confirm").click();
+    await page.getByTestId("confirm-yes").click();
+    await expect(page.getByText(/Synced\. Backup:/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("confirm-why")).toHaveText("Already in sync.");
+  });
+
   test("P6.6 deleting a used genre forces a choice", async ({ page }) => {
     await page.goto("/");
     await focus(page, "kpop");

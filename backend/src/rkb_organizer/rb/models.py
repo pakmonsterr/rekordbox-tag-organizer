@@ -30,6 +30,7 @@ class Track:
     id: str
     title: str | None
     path: str | None
+    comment: str = ""     # djmdContent.Commnt ("Comments" in rekordbox)
 
 
 @dataclass

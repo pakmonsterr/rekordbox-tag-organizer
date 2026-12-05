@@ -390,3 +390,22 @@ def test_quit_failure_is_a_409_with_the_reason(env):
         apps=lambda: ["/Applications/rekordbox 6/rekordbox.app"], busy=lambda: env.running, sleep=lambda s: None)
     r = env.post("/api/rekordbox/quit")
     assert r.status_code == 409 and "Automation" in r.json()["detail"]["error"]
+
+
+def test_settings_endpoint_and_comment_preview(env: Env):
+    """R-SYNC-11: the setting is stored, clears old previews, and shows up in the plan."""
+    env.approve_and_import()
+    pv = env.post("/api/sync/preview").json()
+    assert env.post(f"/api/sync/commit/{pv['plan_id']}").status_code == 200
+    assert env.get("/api/settings").json() == {"genre_comments": False}
+    old = env.post("/api/sync/preview").json()
+    assert old["comments"] == [] and old["noop"]
+    assert env.client.put("/api/settings", json={"genre_comments": True}).status_code == 403
+    assert env.put("/api/settings", json={"genre_comments": True}).json() == {"genre_comments": True}
+    assert env.post(f"/api/sync/commit/{old['plan_id']}").status_code == 404  # preview cleared
+    pv = env.post("/api/sync/preview").json()
+    assert pv["summary"]["comments_changed"] == len(pv["comments"]) > 0
+    c = pv["comments"][0]
+    assert set(c) == {"track", "title", "old", "new"} and c["new"] != c["old"]
+    assert env.post(f"/api/sync/commit/{pv['plan_id']}").json()["result"] == "OK"
+    assert env.post("/api/sync/preview").json()["noop"]

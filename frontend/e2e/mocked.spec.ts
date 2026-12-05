@@ -9,12 +9,13 @@ const status = (over: Record<string, unknown> = {}) => ({
 const plan = (over: Record<string, unknown> = {}) => ({
   plan_id: "abc", summary: { links_added: 3 }, noop: false, can_commit: true, busy: false, writable: true,
   read_only_reason: null, tag_ops: [], reorders: 0, graph_renames: {}, tracks: [], conflicts: [],
-  implied_readds: [], unknown_tags: [], offer_delete_group: null, warnings: [], ...over,
+  comments: [], implied_readds: [], unknown_tags: [], offer_delete_group: null, warnings: [], ...over,
 });
 
 async function mock(page: Page, st: object, pl: object) {
   await page.route("**/api/status", (r) => r.fulfill({ json: st }));
   await page.route("**/api/sync/preview", (r) => r.fulfill({ json: pl }));
+  await page.route("**/api/settings", (r) => r.fulfill({ json: { genre_comments: false } }));
   await page.route("**/api/sync/choices", (r) => r.fulfill({ json: { name_choices: {}, delete_choices: {} } }));
   await page.route("**/api/graph*", (r) => r.fulfill({ json: { version: "v", group_prefix: "Genre L", managed_groups: {}, nodes: [] } }));
 }

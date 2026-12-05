@@ -50,12 +50,14 @@ export type PlanView = {
   reorders: number;
   graph_renames: Record<string, string>;
   tracks: { track: string; title: string; add: string[]; remove: string[] }[];
+  comments: { track: string; title: string; old: string; new: string }[];
   conflicts: Conflict[];
   implied_readds: { track: string; title: string; node: string; implied_by: string[] }[];
   unknown_tags: { tag_id: string; name: string; level: number; tracks: number }[];
   offer_delete_group: { group_id: string; name: string } | null;
   warnings: string[];
 };
+export type Settings = { genre_comments: boolean };
 export type Choices = {
   name_choices: Record<string, "app" | "rekordbox">;
   delete_choices: Record<string, "reassign" | "remove">;
@@ -111,6 +113,8 @@ export const api = {
     call<GraphDoc>("POST", "/api/import", { nodes, source_group_id }),
   choices: () => call<Choices>("GET", "/api/sync/choices"),
   putChoices: (c: Choices) => call<Choices>("PUT", "/api/sync/choices", c),
+  settings: () => call<Settings>("GET", "/api/settings"),
+  putSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
   preview: (delete_source_group = false) => call<PlanView>("POST", "/api/sync/preview", { delete_source_group }),
   commit: (id: string) => call<{ result: string; backup: string | null; summary: Record<string, number> }>(
     "POST", `/api/sync/commit/${id}`),

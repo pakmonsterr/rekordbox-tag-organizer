@@ -120,3 +120,11 @@ Question (owner): can the app sync while rekordbox is open, instead of needing i
 **What does work while rekordbox is open:**
 1. **rekordbox writes the tag itself.** The owner creates the new genre's tag by hand in the right `Genre L{N}` group and can tag tracks with it right away. At the next sync (rekordbox closed) the app adopts it and adds the ancestor tags to those tracks. Today the planner would treat that tag as "unknown" and create a duplicate; it needs a small change: a node without `rb_tag_id` claims the unknown tag in its level group with the same name.
 2. **One-click sync:** the app quits rekordbox gracefully, syncs after the owner confirms the preview, then reopens rekordbox. Still a restart, but no manual steps. **Built 2026-12-01 (R-SYNC-10).** Not yet tried against the real rekordbox.
+
+## 9. Track comments (R-SYNC-11, 2026-12-05)
+
+- **HIGH (fixture copy, 2026-11-29 snapshot):** `djmdContent.Commnt` is rekordbox's "Comments" column. It is never NULL; empty is `''`. 146 of 967 tracks have owner text (cue notes like "8 before E-A", Bandcamp links; max 249 chars), so the app appends instead of replacing.
+- `SearchStr` is empty on every row, so it doesn't need updating. `TrackInfoUpdated` looks like a per-track edit counter, but what rekordbox does with it is unknown; we leave it alone.
+- Writes follow the My Tag USN pattern (§3): `localUpdateCount` +1, `rb_local_usn` and `updated_at` stamped on the row.
+- **UNVERIFIED [HITL]:** that rekordbox 6/7 show the edited comment after a relaunch and keep it. Like P2.4 for My Tags, the owner should check this on the first real sync with the setting on (look at a few tracks' Comments column, relaunch, look again). If rekordbox doesn't show it, turn the setting off and sync again (the lists come off), or restore that sync's backup.
+

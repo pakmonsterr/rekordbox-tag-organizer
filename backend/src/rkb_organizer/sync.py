@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import asdict, dataclass, field, is_dataclass
+from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from .config import Paths
+from .config import Paths, load_settings
 from .domain.apply import apply_plan, next_snapshot
 from .domain.graph import Graph
 from .domain.graph_io import GraphFile
@@ -54,6 +54,7 @@ class SyncOptions:
     delete_choices: dict[str, DeleteChoice] = field(default_factory=dict)
     source_group_id: str | None = None   # None → the group named "Genre", if not managed
     delete_source_group: bool = False
+    genre_comments: bool | None = None   # None → settings.json (R-SYNC-11)
 
 
 @dataclass
@@ -122,13 +123,18 @@ def _foreign_view(state: LibraryState, owned: set[str]) -> tuple:
     return tags, groups, {t: ids for t, ids in links.items() if ids}
 
 
+def _genre_comments(paths: Paths, opts: SyncOptions) -> bool:
+    return load_settings(paths)["genre_comments"] if opts.genre_comments is None else opts.genre_comments
+
+
 def _plan_for(paths: Paths, key: ResolvedKey, opts: SyncOptions,
               gf: GraphFile, snap: Snapshot) -> tuple[Plan, LibraryState]:
     state = read_live_state(paths.library_dir, key)
     src = _source_group(state, gf.graph, opts)
     plan = compute_plan(gf.graph, state, snap.get(DEFAULT_TAXONOMY),
                         name_choices=opts.name_choices, delete_choices=opts.delete_choices,
-                        source_group_id=src, delete_source_group=opts.delete_source_group)
+                        source_group_id=src, delete_source_group=opts.delete_source_group,
+                        genre_comments=_genre_comments(paths, opts))
     return plan, state
 
 
@@ -166,6 +172,8 @@ def commit(paths: Paths, token: str, opts: SyncOptions | None = None, *,
            keep_backups: int = KEEP_BACKUPS,
            now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> SyncResult:
     opts = opts or SyncOptions()
+    # read the setting once, so plan and verification agree even if it's toggled meanwhile
+    opts = replace(opts, genre_comments=_genre_comments(paths, opts))
     entry: dict = {"ts": now().isoformat(), "result": "ABORTED", "backup": None}
 
     def abort(msg: str) -> SyncAborted:
@@ -203,7 +211,8 @@ def commit(paths: Paths, token: str, opts: SyncOptions | None = None, *,
     _stash_app_files(paths, backup.path)
     if busy():
         raise abort("rekordbox started during the backup; nothing was written")
-    foreign_digest = other_tables_digest(paths.library_dir, key)
+    comment_tracks = frozenset(c.track for c in plan.comments)
+    foreign_digest = other_tables_digest(paths.library_dir, key, comment_tracks)
 
     # 5–6. write in one transaction, then verify
     owned = set(plan.owned_ids)
@@ -211,7 +220,8 @@ def commit(paths: Paths, token: str, opts: SyncOptions | None = None, *,
         with LibraryWriter.session(paths.library_dir / "master.db", key, owned) as w:
             new_graph = apply_plan(plan, w, gf.graph)
         new_snap = next_snapshot(plan, new_graph, now())
-        verify_sync(paths, key, new_graph, new_snap, opts, before, owned, foreign_digest)
+        verify_sync(paths, key, new_graph, new_snap, opts, before, owned, foreign_digest,
+                    comment_tracks)
     except Exception as exc:
         # 7. put the backup back
         entry["result"] = "FAILED"
@@ -248,11 +258,13 @@ def _warnings(plan: Plan) -> list[str]:
 
 
 def verify_sync(paths: Paths, key: ResolvedKey, graph: Graph, snap, opts: SyncOptions,
-                before: LibraryState, owned: set[str], foreign_digest: str) -> None:
+                before: LibraryState, owned: set[str], foreign_digest: str,
+                comment_tracks: frozenset[str] = frozenset()) -> None:
     """R-SAFE-5: desired state reached and foreign data unchanged."""
     after = read_live_state(paths.library_dir, key)
     src = _source_group(after, graph, opts)
-    again = compute_plan(graph, after, snap, source_group_id=src)
+    again = compute_plan(graph, after, snap, source_group_id=src,
+                         genre_comments=_genre_comments(paths, opts))
     if not again.is_noop:
         raise SyncError(f"desired state not reached: {again.summary()}")
     created = {t for t in after.tags if t not in before.tags} | \
@@ -260,7 +272,7 @@ def verify_sync(paths: Paths, key: ResolvedKey, graph: Graph, snap, opts: SyncOp
     mine = owned | created
     if _foreign_view(before, mine) != _foreign_view(after, mine):
         raise SyncError("foreign My Tag rows changed")
-    if other_tables_digest(paths.library_dir, key) != foreign_digest:
+    if other_tables_digest(paths.library_dir, key, comment_tracks) != foreign_digest:
         raise SyncError("tables outside My Tag changed")
 
 

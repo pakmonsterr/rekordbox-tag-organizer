@@ -7,7 +7,8 @@ The snapshot is keyed by taxonomy ID (future.md hook) even though only
      "taxonomies": {"genre": {
         "last_sync": "...",
         "nodes":  {"<key>": {"rb_tag_id": "...", "name": "...", "parents": [...]}},
-        "tracks": {"<ContentID>": {"leaves": [...], "applied": [...], "path": "..."}}}}}
+        "tracks": {"<ContentID>": {"leaves": [...], "applied": [...], "path": "...",
+                                   "comment": "<what the app appended to Comments>"}}}}}
 
 `nodes` lets the planner tell app renames from rekordbox renames (OQ-07) and
 find the tags of nodes deleted from the graph (OQ-05). `path` is the OQ-06
@@ -40,6 +41,7 @@ class TrackEntry:
     leaves: frozenset[str]
     applied: frozenset[str]
     path: str | None = None
+    comment: str | None = None   # the genre list the app appended to Comments (R-SYNC-11)
 
 
 @dataclass
@@ -53,7 +55,8 @@ class TaxonomySnapshot:
             "last_sync": self.last_sync,
             "nodes": {k: {"rb_tag_id": n.rb_tag_id, "name": n.name, "parents": list(n.parents)}
                       for k, n in sorted(self.nodes.items())},
-            "tracks": {t: {"leaves": sorted(e.leaves), "applied": sorted(e.applied), "path": e.path}
+            "tracks": {t: {"leaves": sorted(e.leaves), "applied": sorted(e.applied), "path": e.path,
+                           **({"comment": e.comment} if e.comment else {})}
                        for t, e in sorted(self.tracks.items())},
         }
 
@@ -64,7 +67,7 @@ class TaxonomySnapshot:
             {k: NodeEntry(v.get("rb_tag_id"), v["name"], tuple(v.get("parents", ())))
              for k, v in d.get("nodes", {}).items()},
             {t: TrackEntry(frozenset(v.get("leaves", ())), frozenset(v.get("applied", ())),
-                           v.get("path"))
+                           v.get("path"), v.get("comment"))
              for t, v in d.get("tracks", {}).items()},
         )
 

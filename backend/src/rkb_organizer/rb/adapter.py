@@ -44,7 +44,7 @@ SQL_LINKS = (
     "AND COALESCE(t.rb_local_deleted, 0) = 0 AND COALESCE(c.rb_local_deleted, 0) = 0"
 )
 SQL_TRACKS = (
-    "SELECT ID, Title, FolderPath FROM djmdContent WHERE COALESCE(rb_local_deleted, 0) = 0"
+    "SELECT ID, Title, FolderPath, Commnt FROM djmdContent WHERE COALESCE(rb_local_deleted, 0) = 0"
 )
 SQL_LOCAL_UPDATE_COUNT = "SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'"
 
@@ -71,8 +71,8 @@ def read_state(db_path: Path, key: ResolvedKey) -> LibraryState:
             state.tags[str(id_)] = Tag(str(id_), name, str(parent), seq)
         for content_id, tag_id in conn.execute(SQL_LINKS):
             state.links.setdefault(str(content_id), set()).add(str(tag_id))
-        for id_, title, path in conn.execute(SQL_TRACKS):
-            state.tracks[str(id_)] = Track(str(id_), title, path)
+        for id_, title, path, comment in conn.execute(SQL_TRACKS):
+            state.tracks[str(id_)] = Track(str(id_), title, path, comment or "")
         row = conn.execute(SQL_LOCAL_UPDATE_COUNT).fetchone()
         state.local_update_count = int(row[0]) if row and row[0] is not None else 0
         return state
@@ -97,9 +97,16 @@ def temp_copy(library_dir: Path) -> Iterator[Path]:
 MYTAG_TABLES = ("djmdMyTag", "djmdSongMyTag", "agentRegistry")
 
 
-def other_tables_digest(library_dir: Path, key: ResolvedKey) -> str:
-    """SHA-256 over every table we never write (all but My Tag + agentRegistry),
-    read from a temp copy. Used to prove a sync left foreign data alone (R-SAFE-5)."""
+# The only djmdContent columns a sync may change, and only on the tracks whose
+# comment it rewrites (R-SYNC-11).
+CONTENT_COMMENT_COLS = ("Commnt", "rb_local_usn", "updated_at")
+
+
+def other_tables_digest(library_dir: Path, key: ResolvedKey,
+                        comment_tracks: frozenset[str] = frozenset()) -> str:
+    """SHA-256 over everything a sync never writes: every table but My Tag and
+    agentRegistry, minus the comment columns of `comment_tracks`. Read from a
+    temp copy. Used to prove a sync left foreign data alone (R-SAFE-5)."""
     import hashlib
 
     h = hashlib.sha256()
@@ -111,7 +118,16 @@ def other_tables_digest(library_dir: Path, key: ResolvedKey) -> str:
                 if n not in MYTAG_TABLES]
             for n in names:
                 h.update(n.encode())
-                for r in sorted(repr(row) for row in conn.execute(f"SELECT * FROM `{n}`")):
+                cur = conn.execute(f"SELECT * FROM `{n}`")
+                cols = [d[0] for d in cur.description]
+                skip = [i for i, c in enumerate(cols) if c in CONTENT_COMMENT_COLS] \
+                    if n == "djmdContent" and comment_tracks else []
+                rows = []
+                for row in cur:
+                    if skip and str(row[0]) in comment_tracks:
+                        row = tuple(None if i in skip else v for i, v in enumerate(row))
+                    rows.append(repr(row))
+                for r in sorted(rows):
                     h.update(r.encode())
         finally:
             conn.close()

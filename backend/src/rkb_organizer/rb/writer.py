@@ -12,6 +12,9 @@ Conventions copied from rows rekordbox itself wrote (research §3):
 All operations of one `LibraryWriter.session(...)` run in a single
 `BEGIN IMMEDIATE` transaction: any exception rolls everything back.
 
+Track comments (R-SYNC-11) are the one write outside My Tag: `set_comment`
+changes djmdContent.Commnt with the same USN pattern, and nothing else.
+
 Safety: an optional `owned_ids` set restricts which existing tag/group rows
 may be modified (AGENTS.md rule 5). Rows created in the session are added
 to it automatically. Callers outside tests should always pass it.
@@ -265,6 +268,24 @@ class LibraryWriter:
         for (link_id,) in rows:
             self._soft_delete_link_row(link_id)
         return len(rows)
+
+    # --- track comments (R-SYNC-11) ------------------------------------------
+
+    def set_comment(self, content_id: str, old: str, new: str) -> None:
+        """Set a track's Comments. Refuses unless it still reads `old` (what the
+        plan was made from), so nothing the owner typed is overwritten."""
+        row = self._conn.execute(
+            "SELECT Commnt FROM djmdContent WHERE ID = ? AND COALESCE(rb_local_deleted,0) = 0",
+            (content_id,),
+        ).fetchone()
+        if row is None:
+            raise WriteError(f"track {content_id} not found")
+        if (row[0] or "") != old:
+            raise WriteError(f"track {content_id}: comment changed since the preview")
+        self._conn.execute(
+            "UPDATE djmdContent SET Commnt = ?, rb_local_usn = ?, updated_at = ? WHERE ID = ?",
+            (new, self._bump(), self._now(), content_id),
+        )
 
     def _soft_delete_link_row(self, link_id: str) -> None:
         self._conn.execute(

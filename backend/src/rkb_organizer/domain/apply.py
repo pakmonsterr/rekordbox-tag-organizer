@@ -1,7 +1,7 @@
 """Execute a Plan through a writer (real `LibraryWriter` or `FakeWriter`).
 
 Order: groups → tags (create, rename, move, reorder) → deleted tags →
-link removals → link adds → group deletes. The caller runs this inside one
+link removals → link adds → group deletes → track comments. The caller runs this inside one
 writer session/transaction (R-SYNC-7) and only then saves the graph and the
 snapshot it returns.
 """
@@ -26,6 +26,7 @@ class TagWriter(Protocol):
     def delete_group(self, group_id: str) -> None: ...
     def add_link(self, content_id: str, tag_id: str) -> str | None: ...
     def remove_link(self, content_id: str, tag_id: str) -> int: ...
+    def set_comment(self, content_id: str, old: str, new: str) -> None: ...
 
 
 class PlanBlocked(RuntimeError):
@@ -59,6 +60,8 @@ def apply_plan(plan: Plan, writer: TagWriter, graph: Graph) -> Graph:
         writer.add_link(op.track, g.nodes[op.node].rb_tag_id)
     for op in plan.delete_groups:
         writer.delete_group(op.group_id)
+    for op in plan.comments:
+        writer.set_comment(op.track, op.old, op.new)
     return g
 
 

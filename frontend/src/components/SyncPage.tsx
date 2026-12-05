@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, type Choices, type PlanView } from "../api";
+import { api, ApiError, type Choices, type PlanView, type Settings } from "../api";
 import { Modal } from "./Modal";
 
 const LABELS: Record<string, string> = {
   groups_created: "groups created", tags_created: "tags created", tags_renamed: "tags renamed",
   tags_moved: "tags moved", tags_reordered: "tags reordered", tags_deleted: "tags deleted",
   links_added: "track tags added", links_removed: "track tags removed", groups_deleted: "groups deleted",
+  comments_changed: "track comments changed",
 };
 
 export function SyncPage({ onSynced }: { onSynced: () => void }) {
@@ -22,12 +23,15 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
   const [stage, setStage] = useState<null | "quitting" | "syncing" | "reopening">(null);
   const [closedByUs, setClosedByUs] = useState<string[]>([]);
   const [quickConfirm, setQuickConfirm] = useState(false);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [allComments, setAllComments] = useState(false);
 
   const refresh = useCallback(async (dg = deleteGroup) => {
     setLoading(true);
     setError(null);
     try {
       setChoices(await api.choices());
+      setSettings(await api.settings().catch(() => null));
       setPlan(await api.preview(dg));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));
@@ -39,6 +43,20 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
     refresh();
     api.status().then((s) => setClosedByUs(s.closed_by_app ?? [])).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleComments = async (on: boolean) => {
+    setError(null);
+    const before = settings;
+    setSettings((s) => s && { ...s, genre_comments: on }); // show the click at once
+    try {
+      setSettings(await api.putSettings({ genre_comments: on }));
+    } catch (e) {
+      setSettings(before);
+      setError(msg(e));
+      return;
+    }
+    await refresh();
+  };
 
   const msg = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
   const reopen = async () => {
@@ -182,6 +200,16 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
         </section>
       )}
 
+      {settings && (
+        <label className="box check" title="Applies to every genre-tagged track at the next sync. Your own comment text stays in front; only the list after it is changed.">
+          <input type="checkbox" data-testid="genre-comments" checked={settings.genre_comments} disabled={loading || !!stage}
+            onChange={(e) => { void toggleComments(e.target.checked); }} />
+          <span>Genres in track comments
+            <span className="muted small"> · every tagged track's Comments ends with its genres, e.g. “Tech House, House, Techno, EDM”.
+              Takes effect at the next sync, for all tracks; turning it off takes the lists off again.</span></span>
+        </label>
+      )}
+
       {plan.offer_delete_group && (
         <label className="box check">
           <input type="checkbox" checked={deleteGroup}
@@ -222,6 +250,26 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
             </tbody>
           </table>
           {shownTracks.length > 300 && <div className="muted">…and {shownTracks.length - 300} more</div>}
+        </section>
+      )}
+
+      {(plan.comments ?? []).length > 0 && (
+        <section className="box" data-testid="comment-changes">
+          <h3>Track comments ({plan.comments.length})</h3>
+          <table className="table compact">
+            <thead><tr><th>Track</th><th>Comment now</th><th>After the sync</th></tr></thead>
+            <tbody>
+              {(allComments ? plan.comments : plan.comments.slice(0, 20)).map((c) => (
+                <tr key={c.track}><td>{c.title}</td>
+                  <td className="rem">{c.old || <span className="muted">(empty)</span>}</td>
+                  <td className="add">{c.new || <span className="muted">(empty)</span>}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          {!allComments && plan.comments.length > 20 && (
+            <div className="muted">…and {plan.comments.length - 20} more
+              <button className="small" onClick={() => setAllComments(true)}>Show all</button></div>
+          )}
         </section>
       )}
 

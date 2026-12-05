@@ -31,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, sync
-from .config import PIONEER_DIR, Paths, is_inside
+from .config import PIONEER_DIR, Paths, is_inside, load_settings, save_settings
 from .domain.graph import Graph, GraphError, Node
 from .domain.graph_io import GraphFile, GraphFileError
 from .domain.importer import propose_graph
@@ -92,6 +92,10 @@ class SyncOptionsIn(BaseModel):
 class ChoicesIn(BaseModel):
     name_choices: dict[str, Literal["app", "rekordbox"]] = Field(default_factory=dict)
     delete_choices: dict[str, Literal["reassign", "remove"]] = Field(default_factory=dict)
+
+
+class SettingsIn(BaseModel):
+    genre_comments: bool | None = None
 
 
 class RestoreIn(BaseModel):
@@ -199,6 +203,8 @@ def _plan_json(pv: sync.Preview) -> dict:
     for op in plan.link_removes:
         tracks.setdefault(op.track, {"track": op.track, "title": title(op.track),
                                      "add": [], "remove": []})["remove"].append(name(op.node))
+    comments = [{"track": c.track, "title": title(c.track), "old": c.old, "new": c.new}
+                for c in plan.comments]
     return {
         "plan_id": pv.token,
         "summary": plan.summary(),
@@ -218,6 +224,7 @@ def _plan_json(pv: sync.Preview) -> dict:
         "reorders": len(plan.reorders),
         "graph_renames": plan.graph_renames,
         "tracks": sorted(tracks.values(), key=lambda t: (t["title"] or "").casefold()),
+        "comments": sorted(comments, key=lambda t: (t["title"] or "").casefold()),
         "conflicts": [
             {"type": "name", "node": c.node, "app_name": c.app_name, "rb_name": c.rb_name}
             if hasattr(c, "rb_name") else
@@ -448,6 +455,16 @@ def create_app(st: AppState) -> FastAPI:
         d = {"name_choices": dict(body.name_choices), "delete_choices": dict(body.delete_choices)}
         st.save_choices(d)
         return d
+
+    # Owner settings. genre_comments (R-SYNC-11) takes effect at the next sync.
+    @app.get("/api/settings")
+    def get_settings():
+        return load_settings(st.paths)
+
+    @app.put("/api/settings")
+    def put_settings(body: SettingsIn):
+        st.previews.clear()   # a preview made with the old setting can't be committed
+        return save_settings(st.paths, body.model_dump(exclude_none=True))
 
     @app.post("/api/sync/preview")
     def preview(body: SyncOptionsIn | None = None):

@@ -39,6 +39,10 @@ class Paths:
         return self.data_dir / "logs"
 
     @property
+    def settings_file(self) -> Path:
+        return self.data_dir / "settings.json"
+
+    @property
     def compat_baseline(self) -> Path:
         return self.data_dir / "compat-baseline.json"
 
@@ -58,3 +62,32 @@ def is_inside(path: Path, parent: Path) -> bool:
         return True
     except ValueError:
         return False
+
+
+# --- owner settings (settings.json) -------------------------------------------
+
+DEFAULT_SETTINGS = {"genre_comments": False}
+
+
+def load_settings(paths: Paths) -> dict:
+    """Owner settings; unknown or broken files fall back to the defaults."""
+    import json
+
+    out = dict(DEFAULT_SETTINGS)
+    try:
+        d = json.loads(paths.settings_file.read_text(encoding="utf-8"))
+        if isinstance(d, dict) and isinstance(d.get("genre_comments"), bool):
+            out["genre_comments"] = d["genre_comments"]
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def save_settings(paths: Paths, settings: dict) -> dict:
+    import json
+
+    from .domain.graph_io import atomic_write_text
+
+    out = {**load_settings(paths), **{k: v for k, v in settings.items() if k in DEFAULT_SETTINGS}}
+    atomic_write_text(paths.settings_file, json.dumps(out, indent=1) + "\n")
+    return out

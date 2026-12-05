@@ -142,6 +142,16 @@ class FakeWriter:
         return 1
 
 
+    def set_comment(self, content_id: str, old: str, new: str) -> None:
+        t = self.state.tracks.get(content_id)
+        if t is None:
+            raise WriteError(f"track {content_id} not found")
+        if t.comment != old:
+            raise WriteError(f"track {content_id}: comment changed since the preview")
+        self.state.tracks[content_id] = Track(t.id, t.title, t.path, new)
+        self._bump()
+
+
 class FakeLibrary:
     def __init__(self, state: LibraryState | None = None, first_id: int = 1_000_000):
         self.state = state or LibraryState()
@@ -158,5 +168,6 @@ class FakeLibrary:
         self.state = work
 
     # helpers for tests
-    def add_track(self, tid: str, title: str | None = None, path: str | None = None) -> None:
-        self.state.tracks[tid] = Track(tid, title, path)
+    def add_track(self, tid: str, title: str | None = None, path: str | None = None,
+                  comment: str = "") -> None:
+        self.state.tracks[tid] = Track(tid, title, path, comment)

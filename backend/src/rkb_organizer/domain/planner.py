@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from ..rb.models import LibraryState
+from .comments import genre_list, plan_comment
 from .graph import Graph, norm_name
 from .snapshot import TaxonomySnapshot, TrackEntry
 
@@ -94,6 +95,14 @@ class RemoveLink:
     tag_id: str
 
 
+@dataclass(frozen=True)
+class SetComment:
+    """R-SYNC-11: rewrite the genre list at the end of a track's Comments."""
+    track: str
+    old: str
+    new: str
+
+
 # --- findings ----------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -140,6 +149,7 @@ class Plan:
     link_removes: list[RemoveLink] = field(default_factory=list)
     link_adds: list[AddLink] = field(default_factory=list)
     delete_groups: list[DeleteGroup] = field(default_factory=list)
+    comments: list[SetComment] = field(default_factory=list)
 
     graph_renames: dict[str, str] = field(default_factory=dict)  # node -> name (rekordbox won)
     conflicts: list[NameConflict | DeletedLeafConflict] = field(default_factory=list)
@@ -158,7 +168,7 @@ class Plan:
     def db_ops(self) -> list:
         return [*self.create_groups, *self.create_tags, *self.renames, *self.moves,
                 *self.reorders, *self.delete_tags, *self.link_removes, *self.link_adds,
-                *self.delete_groups]
+                *self.delete_groups, *self.comments]
 
     @property
     def is_noop(self) -> bool:
@@ -175,6 +185,7 @@ class Plan:
             "links_added": len(self.link_adds),
             "links_removed": len(self.link_removes),
             "groups_deleted": len(self.delete_groups),
+            "comments_changed": len(self.comments),
         }
 
 
@@ -189,6 +200,7 @@ def compute_plan(
     delete_choices: Mapping[str, DeleteChoice] | None = None,
     source_group_id: str | None = None,
     delete_source_group: bool = False,
+    genre_comments: bool = False,
 ) -> Plan:
     graph.validate()
     name_choices = name_choices or {}
@@ -305,6 +317,7 @@ def compute_plan(
             tracks.add(tr)
 
     deleted_leaf_tracks: dict[str, int] = {}
+    named = _renamed(graph, plan.graph_renames) if plan.graph_renames else graph
     for tr in sorted(tracks):
         if tr not in state.tracks:
             plan.warnings.append(f"track {tr} is no longer in rekordbox; dropped from the snapshot")
@@ -344,8 +357,17 @@ def compute_plan(
             plan.link_adds.append(AddLink(tr, node))
         for node in sorted(live - desired):
             plan.link_removes.append(RemoveLink(tr, node, tag_of[node]))
-        if leaves:
-            plan.tracks[tr] = TrackEntry(frozenset(leaves), desired, state.tracks[tr].path)
+        # genres in Comments (R-SYNC-11): on → every tagged track, off → none
+        cur = state.tracks[tr].comment
+        want = genre_list(named, desired) if genre_comments else ""
+        cr = plan_comment(cur, entry.comment if entry else None, want)
+        if cr.edited:
+            plan.warnings.append(f"track {tr}: the genre list in its comment was edited in "
+                                 "rekordbox, so the comment was left alone")
+        elif cr.new != cur:
+            plan.comments.append(SetComment(tr, cur, cr.new))
+        if leaves or cr.suffix:
+            plan.tracks[tr] = TrackEntry(frozenset(leaves), desired, state.tracks[tr].path, cr.suffix)
 
     for d, n in sorted(deleted_leaf_tracks.items()):
         plan.conflicts.append(DeletedLeafConflict(d, snap.nodes[d].name, n))
@@ -365,6 +387,13 @@ def compute_plan(
 
     plan.owned_ids = frozenset(owned)
     return plan
+
+
+def _renamed(graph: Graph, renames: Mapping[str, str]) -> Graph:
+    g = graph.copy()
+    for k, name in renames.items():
+        g.rename(k, name)
+    return g
 
 
 def _remap_moved_tracks(snap: TaxonomySnapshot, state: LibraryState,
