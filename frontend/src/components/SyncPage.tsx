@@ -205,7 +205,7 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
           <input type="checkbox" data-testid="genre-comments" checked={settings.genre_comments} disabled={loading || !!stage}
             onChange={(e) => { void toggleComments(e.target.checked); }} />
           <span>Genres in track comments
-            <span className="muted small"> · every tagged track's Comments ends with its genres, e.g. “[Tech House] [House] [Techno] [EDM]”. In an intelligent playlist, “Comments contains [House]” matches House exactly.
+            <span className="muted small"> · every tagged track's Comments ends with its genres, e.g. “#TechHouse #House #Techno #EDM”. Search for “#MelodicBass” to find just that genre (also works as “Comments contains #MelodicBass” in an intelligent playlist).
               Takes effect at the next sync, for all tracks; turning it off takes the lists off again.</span></span>
         </label>
       )}

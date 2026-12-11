@@ -8,7 +8,7 @@ import pytest
 
 from rkb_organizer import sync
 from rkb_organizer.config import Paths, load_settings, save_settings
-from rkb_organizer.domain.comments import SEP, genre_list, plan_comment
+from rkb_organizer.domain.comments import SEP, genre_list, genre_token, plan_comment
 from rkb_organizer.domain.snapshot import Snapshot, TaxonomySnapshot, TrackEntry
 from rkb_organizer.rb.writer import WriteError
 
@@ -23,18 +23,26 @@ from .test_sync import FREE, apps, imported, paths  # noqa: F401  (fixtures)
 
 def test_genre_list_most_specific_first():
     assert genre_list(sample(), {"tech-house", "house", "techno", "electronic"}) == \
-        "[Tech House] [House] [Techno] [Electronic]"
+        "#TechHouse #House #Techno #Electronic"
 
 
-def test_brackets_make_contains_exact():
-    """research §10: "Comments contains [House]" must not match Bass House."""
+def test_genre_token_is_one_word():
+    assert genre_token("Melodic Bass") == "#MelodicBass"
+    assert genre_token("Drum & Bass") == "#DrumAndBass"
+    assert genre_token("Hip-Hop/Rap/R&B") == "#HipHopRapRAndB"
+    assert genre_token("UK Garage") == "#UKGarage"
+    assert genre_token("non-EDM") == "#NonEDM"
+
+
+def test_one_word_tokens_keep_search_exact():
+    """research §10: searching "#MelodicBass" must not find Melodic Trap or Bass House."""
     g = sample()
+    g.add_node("Melodic Trap", 2, ["house"], key="melodic-trap")
     g.add_node("Bass House", 2, ["house"], key="bass-house")
-    g.add_node("Hard Techno", 2, ["techno"], key="hard-techno")
-    only = genre_list(g, {"bass-house", "hard-techno"})
-    assert only == "[Bass House] [Hard Techno]"
-    assert "[House]" not in only and "[Techno]" not in only
-    assert "[House]" in genre_list(g, g.closure(["bass-house"]))
+    only = genre_list(g, {"melodic-trap", "bass-house"})
+    assert only == "#BassHouse #MelodicTrap"
+    assert "#MelodicBass" not in only and "#House" not in only
+    assert "#House" in genre_list(g, g.closure(["bass-house"]))
 
 
 def test_empty_comment_gets_just_the_list():
@@ -84,15 +92,15 @@ def test_planner_on_off_toggle():
 
     p = w.sync(genre_comments=True)
     assert p.summary()["comments_changed"] == 2
-    assert comment(w, "t1") == "[Tech House] [House] [Techno] [Electronic]"
-    assert comment(w, "t2") == "my cue | [Deep House] [House] [Electronic]"
+    assert comment(w, "t1") == "#TechHouse #House #Techno #Electronic"
+    assert comment(w, "t2") == "my cue | #DeepHouse #House #Electronic"
     assert comment(w, "t3") == ""
     assert w.plan(genre_comments=True).is_noop
 
     # a genre change rewrites the list
     w.tag("t1", "deep-house")
     w.sync(genre_comments=True)
-    assert comment(w, "t1") == "[Deep House] [Tech House] [House] [Techno] [Electronic]"
+    assert comment(w, "t1") == "#DeepHouse #TechHouse #House #Techno #Electronic"
 
     # off: every list comes off, the owner's text stays
     p = w.sync(genre_comments=False)
@@ -109,7 +117,7 @@ def test_planner_warns_on_edited_list_and_untagged_track_loses_it():
     w.tag("t2", "techno")
     w.sync(genre_comments=True)
     t = w.lib.state.tracks["t1"]
-    w.lib.state.tracks["t1"] = t.__class__(t.id, t.title, t.path, "[House] [Electronic] (check)")
+    w.lib.state.tracks["t1"] = t.__class__(t.id, t.title, t.path, "#House #Electronic (check)")
     w.untag("t2", "techno", "electronic")
     p = w.plan(genre_comments=True)
     assert [c.track for c in p.comments] == ["t2"]
