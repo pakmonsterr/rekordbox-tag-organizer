@@ -23,10 +23,11 @@ from .domain.graph_io import GraphFile
 from .domain.importer import propose_graph
 from .domain.planner import DeleteChoice, NameChoice, Plan, compute_plan
 from .domain.snapshot import DEFAULT_TAXONOMY, Snapshot, append_log
-from .rb.adapter import other_tables_digest, read_live_state
+from .rb.adapter import PLAYLIST_XML, other_tables_digest, read_live_state
 from .rb.key import ResolvedKey
 from .rb.library import resolve_library_key
 from .rb.models import LibraryState
+from .rb.playlist_xml import hex_id, listed, write_changes
 from .rb.writer import LibraryWriter
 from .safety import backup as bk
 from .safety import compat
@@ -55,6 +56,8 @@ class SyncOptions:
     source_group_id: str | None = None   # None → the group named "Genre", if not managed
     delete_source_group: bool = False
     genre_comments: bool | None = None   # None → settings.json (R-SYNC-11)
+    genre_playlists: bool | None = None  # None → settings.json (R-SYNC-12)
+    playlist_folders: dict[str, str] | None = None
 
 
 @dataclass
@@ -123,8 +126,21 @@ def _foreign_view(state: LibraryState, owned: set[str]) -> tuple:
     return tags, groups, {t: ids for t, ids in links.items() if ids}
 
 
-def _genre_comments(paths: Paths, opts: SyncOptions) -> bool:
-    return load_settings(paths)["genre_comments"] if opts.genre_comments is None else opts.genre_comments
+def _pinned(paths: Paths, opts: SyncOptions) -> SyncOptions:
+    """Fill the settings in from settings.json, so a plan and its verification agree."""
+    st = load_settings(paths)
+    return replace(
+        opts,
+        genre_comments=st["genre_comments"] if opts.genre_comments is None else opts.genre_comments,
+        genre_playlists=st["genre_playlists"] if opts.genre_playlists is None else opts.genre_playlists,
+        playlist_folders=(st["playlist_folders"] if opts.playlist_folders is None
+                          else opts.playlist_folders))
+
+
+def _plan_settings(paths: Paths, opts: SyncOptions) -> dict:
+    o = _pinned(paths, opts)
+    return {"genre_comments": o.genre_comments, "genre_playlists": o.genre_playlists,
+            "playlist_folders": o.playlist_folders}
 
 
 def _plan_for(paths: Paths, key: ResolvedKey, opts: SyncOptions,
@@ -134,8 +150,34 @@ def _plan_for(paths: Paths, key: ResolvedKey, opts: SyncOptions,
     plan = compute_plan(gf.graph, state, snap.get(DEFAULT_TAXONOMY),
                         name_choices=opts.name_choices, delete_choices=opts.delete_choices,
                         source_group_id=src, delete_source_group=opts.delete_source_group,
-                        genre_comments=_genre_comments(paths, opts))
+                        **_plan_settings(paths, opts))
     return plan, state
+
+
+def playlist_folder_choices(paths: Paths) -> dict:
+    """R-SYNC-12: the top genres, and every playlist folder in rekordbox
+    (with its path) that one could go into."""
+    from .rb.models import PL_FOLDER
+
+    gf = load_graph_file(paths)
+    snap = Snapshot.load(paths.snapshot_file).get(DEFAULT_TAXONOMY)
+    ours = {e.id for e in snap.playlists.values() if e.id}
+    state = read_live_state(paths.library_dir, resolve_library_key(paths.library_dir))
+    pls = state.playlists
+
+    def path(pid: str) -> list[str]:
+        out, seen = [], set()
+        while pid in pls and pid not in seen:
+            seen.add(pid)
+            out.append(pls[pid].name)
+            pid = pls[pid].parent_id
+        return out[::-1]
+
+    folders = [{"id": p.id, "name": p.name, "path": " › ".join(path(p.id))}
+               for p in pls.values() if p.attribute == PL_FOLDER and p.id not in ours]
+    roots = sorted((n for n in gf.graph.nodes.values() if not n.parents), key=lambda n: n.name.casefold())
+    return {"roots": [{"key": n.key, "name": n.name} for n in roots],
+            "folders": sorted(folders, key=lambda f: f["path"].casefold())}
 
 
 # --- import (R-IMP) ------------------------------------------------------------
@@ -173,7 +215,7 @@ def commit(paths: Paths, token: str, opts: SyncOptions | None = None, *,
            now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> SyncResult:
     opts = opts or SyncOptions()
     # read the setting once, so plan and verification agree even if it's toggled meanwhile
-    opts = replace(opts, genre_comments=_genre_comments(paths, opts))
+    opts = _pinned(paths, opts)
     entry: dict = {"ts": now().isoformat(), "result": "ABORTED", "backup": None}
 
     def abort(msg: str) -> SyncAborted:
@@ -212,14 +254,17 @@ def commit(paths: Paths, token: str, opts: SyncOptions | None = None, *,
     if busy():
         raise abort("rekordbox started during the backup; nothing was written")
     comment_tracks = frozenset(c.track for c in plan.comments)
-    foreign_digest = other_tables_digest(paths.library_dir, key, comment_tracks)
+    foreign_digest = other_tables_digest(paths.library_dir, key, comment_tracks,
+                                         _playlist_rows(plan.owned_ids))
 
-    # 5–6. write in one transaction, then verify
+    # 5–6. write in one transaction (+ masterPlaylists6.xml), then verify
     owned = set(plan.owned_ids)
     try:
+        pl_ids: dict[str, str] = {}
         with LibraryWriter.session(paths.library_dir / "master.db", key, owned) as w:
-            new_graph = apply_plan(plan, w, gf.graph)
-        new_snap = next_snapshot(plan, new_graph, now())
+            new_graph = apply_plan(plan, w, gf.graph, pl_ids)
+        write_changes(paths.library_dir / PLAYLIST_XML, w.xml_changes)
+        new_snap = next_snapshot(plan, new_graph, now(), pl_ids)
         verify_sync(paths, key, new_graph, new_snap, opts, before, owned, foreign_digest,
                     comment_tracks)
     except Exception as exc:
@@ -263,8 +308,7 @@ def verify_sync(paths: Paths, key: ResolvedKey, graph: Graph, snap, opts: SyncOp
     """R-SAFE-5: desired state reached and foreign data unchanged."""
     after = read_live_state(paths.library_dir, key)
     src = _source_group(after, graph, opts)
-    again = compute_plan(graph, after, snap, source_group_id=src,
-                         genre_comments=_genre_comments(paths, opts))
+    again = compute_plan(graph, after, snap, source_group_id=src, **_plan_settings(paths, opts))
     if not again.is_noop:
         raise SyncError(f"desired state not reached: {again.summary()}")
     created = {t for t in after.tags if t not in before.tags} | \
@@ -272,8 +316,33 @@ def verify_sync(paths: Paths, key: ResolvedKey, graph: Graph, snap, opts: SyncOp
     mine = owned | created
     if _foreign_view(before, mine) != _foreign_view(after, mine):
         raise SyncError("foreign My Tag rows changed")
-    if other_tables_digest(paths.library_dir, key, comment_tracks) != foreign_digest:
+    if other_tables_digest(paths.library_dir, key, comment_tracks,
+                           _playlist_rows(owned)) != foreign_digest:
         raise SyncError("tables outside My Tag changed")
+    _verify_playlist_xml(paths, snap, before, after)
+
+
+def _playlist_rows(owned) -> frozenset[str]:
+    return frozenset(o[3:] for o in owned if o.startswith("pl:"))
+
+
+def _verify_playlist_xml(paths: Paths, snap, before: LibraryState, after: LibraryState) -> None:
+    """masterPlaylists6.xml lists every genre playlist the app has, with the
+    right parent and type, and none it removed (R-SYNC-12)."""
+    xml_path = paths.library_dir / PLAYLIST_XML
+    if not xml_path.is_file():
+        return
+    have = listed(xml_path.read_text(encoding="utf-8"))
+    ours = {e.id for e in snap.playlists.values() if e.id}
+    for pid in ours:
+        row = after.playlists.get(pid)
+        if row is None:
+            raise SyncError(f"genre playlist {pid} missing after the sync")
+        if have.get(hex_id(pid)) != (hex_id(row.parent_id), row.attribute):
+            raise SyncError(f"masterPlaylists6.xml does not list genre playlist {pid} correctly")
+    for pid in before.playlists.keys() - after.playlists.keys():
+        if hex_id(pid) in have:
+            raise SyncError(f"masterPlaylists6.xml still lists removed playlist {pid}")
 
 
 # --- restore (R-SAFE-6, design §6 "Restore") -----------------------------------

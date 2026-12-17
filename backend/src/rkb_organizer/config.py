@@ -66,18 +66,27 @@ def is_inside(path: Path, parent: Path) -> bool:
 
 # --- owner settings (settings.json) -------------------------------------------
 
-DEFAULT_SETTINGS = {"genre_comments": False}
+DEFAULT_SETTINGS: dict = {
+    "genre_comments": False,     # R-SYNC-11
+    "genre_playlists": False,    # R-SYNC-12
+    "playlist_folders": {},      # top genre key -> djmdPlaylist folder ID (R-SYNC-12)
+}
 
 
 def load_settings(paths: Paths) -> dict:
     """Owner settings; unknown or broken files fall back to the defaults."""
     import json
 
-    out = dict(DEFAULT_SETTINGS)
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULT_SETTINGS.items()}
     try:
         d = json.loads(paths.settings_file.read_text(encoding="utf-8"))
-        if isinstance(d, dict) and isinstance(d.get("genre_comments"), bool):
-            out["genre_comments"] = d["genre_comments"]
+        if isinstance(d, dict):
+            for k in ("genre_comments", "genre_playlists"):
+                if isinstance(d.get(k), bool):
+                    out[k] = d[k]
+            f = d.get("playlist_folders")
+            if isinstance(f, dict):
+                out["playlist_folders"] = {str(k): str(v) for k, v in f.items() if v}
     except (OSError, ValueError):
         pass
     return out

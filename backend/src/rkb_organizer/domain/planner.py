@@ -22,7 +22,8 @@ from typing import Literal
 from ..rb.models import LibraryState
 from .comments import genre_list, plan_comment
 from .graph import Graph, norm_name
-from .snapshot import TaxonomySnapshot, TrackEntry
+from .playlists import CreatePlaylist, DeletePlaylist, UpdatePlaylist, plan_playlists
+from .snapshot import PlaylistEntry, TaxonomySnapshot, TrackEntry
 
 NameChoice = Literal["app", "rekordbox"]
 DeleteChoice = Literal["reassign", "remove"]
@@ -150,6 +151,9 @@ class Plan:
     link_adds: list[AddLink] = field(default_factory=list)
     delete_groups: list[DeleteGroup] = field(default_factory=list)
     comments: list[SetComment] = field(default_factory=list)
+    create_playlists: list[CreatePlaylist] = field(default_factory=list)
+    update_playlists: list[UpdatePlaylist] = field(default_factory=list)
+    delete_playlists: list[DeletePlaylist] = field(default_factory=list)
 
     graph_renames: dict[str, str] = field(default_factory=dict)  # node -> name (rekordbox won)
     conflicts: list[NameConflict | DeletedLeafConflict] = field(default_factory=list)
@@ -160,6 +164,7 @@ class Plan:
 
     owned_ids: frozenset[str] = frozenset()       # rows the writer may touch
     tracks: dict[str, TrackEntry] = field(default_factory=dict)  # next snapshot's tracks
+    playlists: dict[str, PlaylistEntry] = field(default_factory=dict)  # next snapshot's playlists
 
     @property
     def blocked(self) -> bool:
@@ -168,7 +173,8 @@ class Plan:
     def db_ops(self) -> list:
         return [*self.create_groups, *self.create_tags, *self.renames, *self.moves,
                 *self.reorders, *self.delete_tags, *self.link_removes, *self.link_adds,
-                *self.delete_groups, *self.comments]
+                *self.delete_groups, *self.comments, *self.create_playlists,
+                *self.update_playlists, *self.delete_playlists]
 
     @property
     def is_noop(self) -> bool:
@@ -186,6 +192,9 @@ class Plan:
             "links_removed": len(self.link_removes),
             "groups_deleted": len(self.delete_groups),
             "comments_changed": len(self.comments),
+            "playlists_created": len(self.create_playlists),
+            "playlists_changed": len(self.update_playlists),
+            "playlists_deleted": len(self.delete_playlists),
         }
 
 
@@ -201,6 +210,8 @@ def compute_plan(
     source_group_id: str | None = None,
     delete_source_group: bool = False,
     genre_comments: bool = False,
+    genre_playlists: bool = False,
+    playlist_folders: Mapping[str, str] | None = None,
 ) -> Plan:
     graph.validate()
     name_choices = name_choices or {}
@@ -384,6 +395,14 @@ def compute_plan(
             if delete_source_group:
                 plan.delete_groups.append(op)
                 owned.add(source_group_id)
+
+    # -- genre playlists (R-SYNC-12) -----------------------------------------
+    pp = plan_playlists(named, state, snap.playlists, enabled=genre_playlists,
+                        folders=playlist_folders)
+    plan.create_playlists, plan.update_playlists = pp.creates, pp.updates
+    plan.delete_playlists, plan.playlists = pp.deletes, pp.entries
+    plan.warnings.extend(pp.warnings)
+    owned |= pp.owned
 
     plan.owned_ids = frozenset(owned)
     return plan

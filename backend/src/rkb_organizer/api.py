@@ -96,6 +96,8 @@ class ChoicesIn(BaseModel):
 
 class SettingsIn(BaseModel):
     genre_comments: bool | None = None
+    genre_playlists: bool | None = None
+    playlist_folders: dict[str, str] | None = None   # top genre key -> folder ID ("" = new)
 
 
 class RestoreIn(BaseModel):
@@ -192,6 +194,14 @@ def _graph_error(e: GraphError | GraphFileError) -> HTTPException:
     return HTTPException(422, {"error": "invalid graph", "problems": probs})
 
 
+def _rule_text(conditions) -> str | None:
+    if conditions is None:
+        return None
+    from .rb.models import OP_CONTAINS
+    return " and ".join(f"Comments {'contains' if op == OP_CONTAINS else 'does not contain'} {v}"
+                        for op, v in conditions)
+
+
 def _plan_json(pv: sync.Preview) -> dict:
     plan, g, s = pv.plan, pv.graph, pv.state
     name = lambda k: g.nodes[k].name if k in g.nodes else k  # noqa: E731
@@ -225,6 +235,16 @@ def _plan_json(pv: sync.Preview) -> dict:
         "graph_renames": plan.graph_renames,
         "tracks": sorted(tracks.values(), key=lambda t: (t["title"] or "").casefold()),
         "comments": sorted(comments, key=lambda t: (t["title"] or "").casefold()),
+        "playlists": [
+            *({"op": "create", "where": o.where, "name": o.name,
+               "kind": "folder" if o.conditions is None else "smart",
+               "rule": _rule_text(o.conditions)} for o in plan.create_playlists),
+            *({"op": "update", "where": o.where, "name": o.name or o.old_name, "old": o.old_name,
+               "what": [k for k in ("name", "parent", "seq", "conditions") if getattr(o, k) is not None],
+               "rule": _rule_text(o.conditions)} for o in plan.update_playlists),
+            *({"op": "delete", "name": o.name, "kind": "folder" if o.folder else "smart"}
+              for o in plan.delete_playlists),
+        ],
         "conflicts": [
             {"type": "name", "node": c.node, "app_name": c.app_name, "rb_name": c.rb_name}
             if hasattr(c, "rb_name") else
@@ -465,6 +485,14 @@ def create_app(st: AppState) -> FastAPI:
     def put_settings(body: SettingsIn):
         st.previews.clear()   # a preview made with the old setting can't be committed
         return save_settings(st.paths, body.model_dump(exclude_none=True))
+
+    # R-SYNC-12: which playlist folders each top genre can go into.
+    @app.get("/api/playlist-folders")
+    def playlist_folders():
+        try:
+            return sync.playlist_folder_choices(st.paths)
+        except sync.SyncAborted as e:
+            raise HTTPException(409, {"error": str(e)})
 
     @app.post("/api/sync/preview")
     def preview(body: SyncOptionsIn | None = None):

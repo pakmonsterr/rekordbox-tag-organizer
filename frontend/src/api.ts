@@ -51,13 +51,26 @@ export type PlanView = {
   graph_renames: Record<string, string>;
   tracks: { track: string; title: string; add: string[]; remove: string[] }[];
   comments: { track: string; title: string; old: string; new: string }[];
+  playlists: PlaylistOp[];
   conflicts: Conflict[];
   implied_readds: { track: string; title: string; node: string; implied_by: string[] }[];
   unknown_tags: { tag_id: string; name: string; level: number; tracks: number }[];
   offer_delete_group: { group_id: string; name: string } | null;
   warnings: string[];
 };
-export type Settings = { genre_comments: boolean };
+export type PlaylistOp =
+  | { op: "create"; where: string; name: string; kind: "folder" | "smart"; rule: string | null }
+  | { op: "update"; where: string; name: string; old: string; what: string[]; rule: string | null }
+  | { op: "delete"; name: string; kind: "folder" | "smart" };
+export type Settings = {
+  genre_comments: boolean;
+  genre_playlists: boolean;
+  playlist_folders: Record<string, string>;
+};
+export type FolderChoices = {
+  roots: { key: string; name: string }[];
+  folders: { id: string; name: string; path: string }[];
+};
 export type Choices = {
   name_choices: Record<string, "app" | "rekordbox">;
   delete_choices: Record<string, "reassign" | "remove">;
@@ -115,6 +128,7 @@ export const api = {
   putChoices: (c: Choices) => call<Choices>("PUT", "/api/sync/choices", c),
   settings: () => call<Settings>("GET", "/api/settings"),
   putSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
+  playlistFolders: () => call<FolderChoices>("GET", "/api/playlist-folders"),
   preview: (delete_source_group = false) => call<PlanView>("POST", "/api/sync/preview", { delete_source_group }),
   commit: (id: string) => call<{ result: string; backup: string | null; summary: Record<string, number> }>(
     "POST", `/api/sync/commit/${id}`),

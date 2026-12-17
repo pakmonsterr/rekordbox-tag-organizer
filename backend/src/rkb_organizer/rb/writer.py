@@ -15,6 +15,12 @@ All operations of one `LibraryWriter.session(...)` run in a single
 Track comments (R-SYNC-11) are the one write outside My Tag: `set_comment`
 changes djmdContent.Commnt with the same USN pattern, and nothing else.
 
+Genre playlists (R-SYNC-12) are the second: folders and intelligent
+playlists in djmdPlaylist, created, changed and deleted only if the app owns
+them (`pl:<ID>` in `owned_ids`). Each change is also queued in
+`xml_changes` for masterPlaylists6.xml, which the caller writes after the
+transaction commits.
+
 Safety: an optional `owned_ids` set restricts which existing tag/group rows
 may be modified (AGENTS.md rule 5). Rows created in the session are added
 to it automatically. Callers outside tests should always pass it.
@@ -33,7 +39,9 @@ import sqlcipher3
 
 from .adapter import connect
 from .key import ResolvedKey
-from .models import ROOT_PARENT
+from .models import (PL_FOLDER, PL_SMART, ROOT_PARENT, Conditions, pl_owner_key,
+                     smart_list_xml)
+from .playlist_xml import XmlChange
 
 SQL_GET_USN = "SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'"
 SQL_SET_USN = (
@@ -73,6 +81,7 @@ class LibraryWriter:
         self._usn = self._usn_start
         self.created: list[str] = []
         self.changed_rows = 0
+        self.xml_changes: list[XmlChange] = []
 
     # --- session -----------------------------------------------------------
 
@@ -286,6 +295,102 @@ class LibraryWriter:
             "UPDATE djmdContent SET Commnt = ?, rb_local_usn = ?, updated_at = ? WHERE ID = ?",
             (new, self._bump(), self._now(), content_id),
         )
+
+    # --- genre playlists (R-SYNC-12) --------------------------------------------
+
+    def _check_owned_pl(self, playlist_id: str) -> None:
+        if self._owned is not None and pl_owner_key(playlist_id) not in self._owned:
+            raise OwnershipError(f"playlist {playlist_id} is not owned by rkb-organizer")
+
+    def _playlist_row(self, playlist_id: str) -> tuple:
+        row = self._conn.execute(
+            "SELECT ID, Attribute, ParentID FROM djmdPlaylist "
+            "WHERE ID = ? AND COALESCE(rb_local_deleted,0) = 0", (playlist_id,)).fetchone()
+        if row is None:
+            raise WriteError(f"playlist {playlist_id} not found")
+        return row
+
+    def _check_folder(self, parent_id: str) -> None:
+        if parent_id == ROOT_PARENT:
+            return
+        if self._playlist_row(parent_id)[1] != PL_FOLDER:
+            raise WriteError(f"playlist {parent_id} is not a folder")
+
+    def _new_playlist_id(self) -> str:
+        for _ in range(10_000):
+            candidate = str(int.from_bytes(secrets.token_bytes(4), "big"))
+            if int(candidate) < 100:
+                continue
+            if self._conn.execute("SELECT 1 FROM djmdPlaylist WHERE ID = ?",
+                                  (candidate,)).fetchone() is None:
+                return candidate
+        raise WriteError("could not generate an unused playlist ID")
+
+    def _stamp_ms(self) -> int:
+        return int(self._clock().timestamp() * 1000)
+
+    def create_playlist(self, name: str, parent_id: str, seq: int,
+                        conditions: Conditions | None = None) -> str:
+        """A folder (conditions None) or an intelligent playlist on Comments."""
+        self._check_folder(parent_id)
+        new_id = self._new_playlist_id()
+        attr = PL_FOLDER if conditions is None else PL_SMART
+        smart = None if conditions is None else smart_list_xml(new_id, conditions)
+        now = self._now()
+        self._conn.execute(
+            "INSERT INTO djmdPlaylist (ID, Seq, Name, ImagePath, Attribute, ParentID, SmartList, "
+            "UUID, rb_data_status, rb_local_data_status, rb_local_deleted, rb_local_synced, "
+            "usn, rb_local_usn, created_at, updated_at) "
+            "VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 0, 0, 0, 0, NULL, ?, ?, ?)",
+            (new_id, seq, name, attr, parent_id, smart, str(uuid.uuid4()), self._bump(), now, now))
+        self.xml_changes.append(XmlChange("add", new_id, parent_id, attr, self._stamp_ms()))
+        if self._owned is not None:
+            self._owned.add(pl_owner_key(new_id))
+        return new_id
+
+    def update_playlist(self, playlist_id: str, *, name: str | None = None,
+                        parent_id: str | None = None, seq: int | None = None,
+                        conditions: Conditions | None = None) -> None:
+        self._check_owned_pl(playlist_id)
+        _, attr, cur_parent = self._playlist_row(playlist_id)
+        cols: dict = {}
+        if name is not None:
+            cols["Name"] = name
+        if parent_id is not None:
+            self._check_folder(parent_id)
+            cols["ParentID"] = parent_id
+        if seq is not None:
+            cols["Seq"] = seq
+        if conditions is not None:
+            if attr != PL_SMART:
+                raise WriteError(f"playlist {playlist_id} is not an intelligent playlist")
+            cols["SmartList"] = smart_list_xml(playlist_id, conditions)
+        if not cols:
+            return
+        sets = ", ".join(f"{c} = ?" for c in cols)
+        self._conn.execute(
+            f"UPDATE djmdPlaylist SET {sets}, rb_local_usn = ?, updated_at = ? WHERE ID = ?",
+            (*cols.values(), self._bump(), self._now(), playlist_id))
+        self.xml_changes.append(XmlChange("update", playlist_id, parent_id or str(cur_parent),
+                                          int(attr), self._stamp_ms()))
+
+    def delete_playlist(self, playlist_id: str) -> None:
+        """Remove one of the app's playlists or (empty) folders. Rows are removed
+        outright, as pyrekordbox and rekordbox do for playlists (research §11)."""
+        self._check_owned_pl(playlist_id)
+        self._playlist_row(playlist_id)
+        kids = self._conn.execute(
+            "SELECT count(*) FROM djmdPlaylist WHERE ParentID = ? AND COALESCE(rb_local_deleted,0) = 0",
+            (playlist_id,)).fetchone()[0]
+        if kids:
+            raise WriteError(f"playlist folder {playlist_id} still holds {kids} item(s)")
+        songs = self._conn.execute(
+            "SELECT count(*) FROM djmdSongPlaylist WHERE PlaylistID = ?", (playlist_id,)).fetchone()[0]
+        if songs:
+            raise WriteError(f"playlist {playlist_id} holds {songs} track row(s); not one of ours")
+        self._conn.execute("DELETE FROM djmdPlaylist WHERE ID = ?", (playlist_id,))
+        self._bump()
+        self.xml_changes.append(XmlChange("remove", playlist_id))
 
     def _soft_delete_link_row(self, link_id: str) -> None:
         self._conn.execute(

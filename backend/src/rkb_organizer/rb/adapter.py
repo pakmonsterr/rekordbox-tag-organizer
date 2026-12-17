@@ -22,9 +22,12 @@ from typing import Iterator
 import sqlcipher3
 
 from .key import ResolvedKey, is_valid_key_format
-from .models import ROOT_PARENT, LibraryState, Tag, TagGroup, Track
+from .models import ROOT_PARENT, LibraryState, Playlist, Tag, TagGroup, Track
 
 LIBRARY_FILES = ("master.db", "master.db-wal", "master.db-shm")
+# rekordbox keeps a second list of playlists here (research §11). The app
+# edits it alongside djmdPlaylist (R-SYNC-12); backups include it.
+PLAYLIST_XML = "masterPlaylists6.xml"
 
 SQL_GROUPS = (
     "SELECT ID, Name, Seq FROM djmdMyTag "
@@ -46,9 +49,13 @@ SQL_LINKS = (
 SQL_TRACKS = (
     "SELECT ID, Title, FolderPath, Commnt FROM djmdContent WHERE COALESCE(rb_local_deleted, 0) = 0"
 )
+SQL_PLAYLISTS = (
+    "SELECT ID, Name, Attribute, ParentID, Seq, SmartList FROM djmdPlaylist "
+    "WHERE COALESCE(rb_local_deleted, 0) = 0"
+)
 SQL_LOCAL_UPDATE_COUNT = "SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'"
 
-ALL_READ_SQL = (SQL_GROUPS, SQL_TAGS, SQL_LINKS, SQL_TRACKS, SQL_LOCAL_UPDATE_COUNT)
+ALL_READ_SQL = (SQL_GROUPS, SQL_TAGS, SQL_LINKS, SQL_TRACKS, SQL_PLAYLISTS, SQL_LOCAL_UPDATE_COUNT)
 
 
 def connect(db_path: Path, key: ResolvedKey, *, read_only: bool) -> sqlcipher3.Connection:
@@ -73,6 +80,9 @@ def read_state(db_path: Path, key: ResolvedKey) -> LibraryState:
             state.links.setdefault(str(content_id), set()).add(str(tag_id))
         for id_, title, path, comment in conn.execute(SQL_TRACKS):
             state.tracks[str(id_)] = Track(str(id_), title, path, comment or "")
+        for id_, name, attr, parent, seq, smart in conn.execute(SQL_PLAYLISTS):
+            state.playlists[str(id_)] = Playlist(str(id_), name or "", int(attr or 0),
+                                                 str(parent or ROOT_PARENT), seq, smart)
         row = conn.execute(SQL_LOCAL_UPDATE_COUNT).fetchone()
         state.local_update_count = int(row[0]) if row and row[0] is not None else 0
         return state
@@ -103,9 +113,11 @@ CONTENT_COMMENT_COLS = ("Commnt", "rb_local_usn", "updated_at")
 
 
 def other_tables_digest(library_dir: Path, key: ResolvedKey,
-                        comment_tracks: frozenset[str] = frozenset()) -> str:
+                        comment_tracks: frozenset[str] = frozenset(),
+                        playlist_ids: frozenset[str] = frozenset()) -> str:
     """SHA-256 over everything a sync never writes: every table but My Tag and
-    agentRegistry, minus the comment columns of `comment_tracks`. Read from a
+    agentRegistry, minus the comment columns of `comment_tracks` and the
+    app's own djmdPlaylist rows (`playlist_ids`, R-SYNC-12). Read from a
     temp copy. Used to prove a sync left foreign data alone (R-SAFE-5)."""
     import hashlib
 
@@ -124,6 +136,8 @@ def other_tables_digest(library_dir: Path, key: ResolvedKey,
                     if n == "djmdContent" and comment_tracks else []
                 rows = []
                 for row in cur:
+                    if n == "djmdPlaylist" and str(row[0]) in playlist_ids:
+                        continue
                     if skip and str(row[0]) in comment_tracks:
                         row = tuple(None if i in skip else v for i, v in enumerate(row))
                     rows.append(repr(row))

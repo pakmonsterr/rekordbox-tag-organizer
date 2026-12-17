@@ -8,7 +8,8 @@ The snapshot is keyed by taxonomy ID (future.md hook) even though only
         "last_sync": "...",
         "nodes":  {"<key>": {"rb_tag_id": "...", "name": "...", "parents": [...]}},
         "tracks": {"<ContentID>": {"leaves": [...], "applied": [...], "path": "...",
-                                   "comment": "<what the app appended to Comments>"}}}}}
+                                   "comment": "<what the app appended to Comments>"}},
+        "playlists": {"<path>": {"id": "<djmdPlaylist ID>", "kind": "folder|smart"}}}}}
 
 `nodes` lets the planner tell app renames from rekordbox renames (OQ-07) and
 find the tags of nodes deleted from the graph (OQ-05). `path` is the OQ-06
@@ -44,11 +45,19 @@ class TrackEntry:
     comment: str | None = None   # the genre list the app appended to Comments (R-SYNC-11)
 
 
+@dataclass(frozen=True)
+class PlaylistEntry:
+    """A genre playlist or folder the app made (R-SYNC-12), by its path."""
+    id: str | None
+    kind: str        # "folder" | "smart"
+
+
 @dataclass
 class TaxonomySnapshot:
     last_sync: str | None = None
     nodes: dict[str, NodeEntry] = field(default_factory=dict)
     tracks: dict[str, TrackEntry] = field(default_factory=dict)
+    playlists: dict[str, PlaylistEntry] = field(default_factory=dict)
 
     def to_json(self) -> dict:
         return {
@@ -58,6 +67,9 @@ class TaxonomySnapshot:
             "tracks": {t: {"leaves": sorted(e.leaves), "applied": sorted(e.applied), "path": e.path,
                            **({"comment": e.comment} if e.comment else {})}
                        for t, e in sorted(self.tracks.items())},
+            **({"playlists": {p: {"id": e.id, "kind": e.kind}
+                              for p, e in sorted(self.playlists.items()) if e.id}}
+               if any(e.id for e in self.playlists.values()) else {}),
         }
 
     @classmethod
@@ -69,6 +81,7 @@ class TaxonomySnapshot:
             {t: TrackEntry(frozenset(v.get("leaves", ())), frozenset(v.get("applied", ())),
                            v.get("path"), v.get("comment"))
              for t, v in d.get("tracks", {}).items()},
+            {p: PlaylistEntry(v["id"], v["kind"]) for p, v in d.get("playlists", {}).items()},
         )
 
 

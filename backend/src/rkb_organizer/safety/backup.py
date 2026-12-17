@@ -1,14 +1,16 @@
 """Backup, verify and restore the library (R-SAFE-4/5/6, design §6).
 
 - Backups live in the app data dir, never in ~/Library/Pioneer.
-- Each backup holds master.db (+ -wal/-shm if present) and a manifest.json
+- Each backup holds master.db (+ -wal/-shm if present), masterPlaylists6.xml
+  (if present; the sync edits it, R-SYNC-12) and a manifest.json
   with SHA-256 per file and row counts of key tables.
 - Verification decrypts a *temporary copy* of the backup (so the backup files
   themselves are never opened) and compares row counts with the source.
 - Restore requires rekordbox closed. It first MOVES the current master.db*
   files into a "<ts>-pre-restore" backup (nothing is deleted), then puts the
   backup's files in place. A stale -wal is therefore never left next to a
-  restored master.db.
+  restored master.db. masterPlaylists6.xml is swapped the same way, but only
+  when the backup holds a copy (older backups don't: the file is left alone).
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..config import PIONEER_DIR, is_inside
-from ..rb.adapter import LIBRARY_FILES, connect, temp_copy
+from ..rb.adapter import LIBRARY_FILES, PLAYLIST_XML, connect, temp_copy
 from ..rb.key import ResolvedKey
 from .process import library_busy
 
@@ -83,7 +85,7 @@ def create_backup(
     dest = backups_root / (_stamp() + (f"-{label}" if label else ""))
     dest.mkdir(parents=True)
     files: dict[str, str] = {}
-    for name in LIBRARY_FILES:
+    for name in (*LIBRARY_FILES, PLAYLIST_XML):
         src = library_dir / name
         if src.is_file():
             shutil.copy2(src, dest / name)
@@ -155,7 +157,7 @@ def restore_backup(
     pre_dir = backups_root / (_stamp() + PRE_RESTORE_SUFFIX)
     pre_dir.mkdir(parents=True)
     pre_files: dict[str, str] = {}
-    for name in LIBRARY_FILES:
+    for name in (*LIBRARY_FILES, *([PLAYLIST_XML] if PLAYLIST_XML in info.files else [])):
         cur = library_dir / name
         if cur.is_file():
             shutil.move(str(cur), pre_dir / name)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, type Choices, type PlanView, type Settings } from "../api";
+import { api, ApiError, type Choices, type FolderChoices, type PlanView, type PlaylistOp, type Settings } from "../api";
 import { Modal } from "./Modal";
 
 const LABELS: Record<string, string> = {
@@ -7,6 +7,8 @@ const LABELS: Record<string, string> = {
   tags_moved: "tags moved", tags_reordered: "tags reordered", tags_deleted: "tags deleted",
   links_added: "track tags added", links_removed: "track tags removed", groups_deleted: "groups deleted",
   comments_changed: "track comments changed",
+  playlists_created: "genre playlists created", playlists_changed: "genre playlists changed",
+  playlists_deleted: "genre playlists removed",
 };
 
 export function SyncPage({ onSynced }: { onSynced: () => void }) {
@@ -25,6 +27,8 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
   const [quickConfirm, setQuickConfirm] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [allComments, setAllComments] = useState(false);
+  const [folders, setFolders] = useState<FolderChoices | null>(null);
+  const [allPlaylists, setAllPlaylists] = useState(false);
 
   const refresh = useCallback(async (dg = deleteGroup) => {
     setLoading(true);
@@ -32,6 +36,7 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
     try {
       setChoices(await api.choices());
       setSettings(await api.settings().catch(() => null));
+      setFolders(await api.playlistFolders().catch(() => null));
       setPlan(await api.preview(dg));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));
@@ -44,12 +49,12 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
     api.status().then((s) => setClosedByUs(s.closed_by_app ?? [])).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const toggleComments = async (on: boolean) => {
+  const changeSettings = async (change: Partial<Settings>) => {
     setError(null);
     const before = settings;
-    setSettings((s) => s && { ...s, genre_comments: on }); // show the click at once
+    setSettings((s) => s && { ...s, ...change }); // show the click at once
     try {
-      setSettings(await api.putSettings({ genre_comments: on }));
+      setSettings(await api.putSettings(change));
     } catch (e) {
       setSettings(before);
       setError(msg(e));
@@ -203,11 +208,41 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
       {settings && (
         <label className="box check" title="Applies to every genre-tagged track at the next sync. Your own comment text stays in front; only the list after it is changed.">
           <input type="checkbox" data-testid="genre-comments" checked={settings.genre_comments} disabled={loading || !!stage}
-            onChange={(e) => { void toggleComments(e.target.checked); }} />
+            onChange={(e) => { void changeSettings({ genre_comments: e.target.checked }); }} />
           <span>Genres in track comments
             <span className="muted small"> · every tagged track's Comments ends with its genres, e.g. “#TechHouse #House #Techno #EDM”. Search for “#MelodicBass” to find just that genre (also works as “Comments contains #MelodicBass” in an intelligent playlist).
               Takes effect at the next sync, for all tracks; turning it off takes the lists off again.</span></span>
         </label>
+      )}
+
+      {settings && (
+        <div className="box check col" data-testid="genre-playlists-box">
+          <label title="Adds, changes or removes only the playlists the app made; your own playlists are never touched.">
+            <input type="checkbox" data-testid="genre-playlists" checked={settings.genre_playlists} disabled={loading || !!stage}
+              onChange={(e) => { void changeSettings({ genre_playlists: e.target.checked }); }} />
+            <span>Genre playlists
+              <span className="muted small"> · one intelligent playlist per genre (“Comments contains #House”), in folders that follow the genre tree.
+                A genre with subgenres becomes a folder with an “All …” playlist; a genre with two parents appears under both.
+                Needs “Genres in track comments” to find any tracks. Playlists the app made are kept as the app made them;
+                turning this off removes them.</span></span>
+          </label>
+          {settings.genre_playlists && folders && (
+            <div className="folder-picks">
+              {folders.roots.map((r) => (
+                <label key={r.key} className="small">
+                  <b>{r.name}</b> playlists go in{" "}
+                  <select data-testid={`folder-${r.key}`} value={settings.playlist_folders[r.key] ?? ""} disabled={loading || !!stage}
+                    onChange={(e) => {
+                      void changeSettings({ playlist_folders: { ...settings.playlist_folders, [r.key]: e.target.value } });
+                    }}>
+                    <option value="">a new top-level folder “{r.name}”</option>
+                    {folders.folders.map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {plan.offer_delete_group && (
@@ -273,6 +308,19 @@ export function SyncPage({ onSynced }: { onSynced: () => void }) {
         </section>
       )}
 
+      {(plan.playlists ?? []).length > 0 && (
+        <section className="box" data-testid="playlist-changes">
+          <h3>Genre playlists ({plan.playlists.length})</h3>
+          <ul className="ops">
+            {(allPlaylists ? plan.playlists : plan.playlists.slice(0, 20)).map((o, i) => <li key={i}>{describePlaylist(o)}</li>)}
+            {!allPlaylists && plan.playlists.length > 20 && (
+              <li className="muted">…and {plan.playlists.length - 20} more
+                <button className="small" onClick={() => setAllPlaylists(true)}>Show all</button></li>
+            )}
+          </ul>
+        </section>
+      )}
+
       <div className="row-end sticky">
         {why && <span className="muted" data-testid="confirm-why">{why}</span>}
         {onlyRekordbox ? (
@@ -323,4 +371,18 @@ function describe(o: PlanView["tag_ops"][number]): string {
     case "delete_group": return `delete group ${o.name}`;
     default: return o.op;
   }
+}
+
+function describePlaylist(o: PlaylistOp) {
+  const at = (w: string) => (w ? <span className="muted"> in {w}</span> : <span className="muted"> at the top level</span>);
+  if (o.op === "create") {
+    return <>new {o.kind === "folder" ? "folder" : "playlist"} <b>{o.name}</b>{at(o.where)}
+      {o.rule && <span className="muted small"> · {o.rule}</span>}</>;
+  }
+  if (o.op === "update") {
+    const what = o.what.map((w) => ({ name: `renamed from “${o.old}”`, parent: "moved", seq: "re-sorted",
+      conditions: "rule reset" }[w] ?? w)).join(", ");
+    return <><b>{o.name}</b>{at(o.where)}: {what}</>;
+  }
+  return <>remove {o.kind === "folder" ? "folder" : "playlist"} <b>{o.name}</b></>;
 }

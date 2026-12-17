@@ -45,10 +45,11 @@ class World:
 
     def sync(self, **kw) -> Plan:
         plan = self.plan(**kw)
+        ids: dict[str, str] = {}
         with self.lib.session(set(plan.owned_ids)) as w:
-            new_graph = apply_plan(plan, w, self.graph)
+            new_graph = apply_plan(plan, w, self.graph, ids)
         self.graph = new_graph
-        self.snap = next_snapshot(plan, new_graph)
+        self.snap = next_snapshot(plan, new_graph, playlist_ids=ids)
         return plan
 
     def tid(self, node: str) -> str:

@@ -26,7 +26,7 @@ APPS = {
     "rekordbox6": Path("/Applications/rekordbox 6/rekordbox.app"),
     "rekordbox7": Path("/Applications/rekordbox 7/rekordbox.app"),
 }
-TOUCHED_TABLES = ("djmdMyTag", "djmdSongMyTag", "djmdContent", "agentRegistry")
+TOUCHED_TABLES = ("djmdMyTag", "djmdSongMyTag", "djmdContent", "agentRegistry", "djmdPlaylist")
 
 
 @dataclass

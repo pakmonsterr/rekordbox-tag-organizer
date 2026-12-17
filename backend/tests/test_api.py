@@ -397,11 +397,12 @@ def test_settings_endpoint_and_comment_preview(env: Env):
     env.approve_and_import()
     pv = env.post("/api/sync/preview").json()
     assert env.post(f"/api/sync/commit/{pv['plan_id']}").status_code == 200
-    assert env.get("/api/settings").json() == {"genre_comments": False}
+    assert env.get("/api/settings").json() == {"genre_comments": False, "genre_playlists": False,
+                                               "playlist_folders": {}}
     old = env.post("/api/sync/preview").json()
     assert old["comments"] == [] and old["noop"]
     assert env.client.put("/api/settings", json={"genre_comments": True}).status_code == 403
-    assert env.put("/api/settings", json={"genre_comments": True}).json() == {"genre_comments": True}
+    assert env.put("/api/settings", json={"genre_comments": True}).json()["genre_comments"] is True
     assert env.post(f"/api/sync/commit/{old['plan_id']}").status_code == 404  # preview cleared
     pv = env.post("/api/sync/preview").json()
     assert pv["summary"]["comments_changed"] == len(pv["comments"]) > 0

@@ -171,8 +171,8 @@ def test_error_inside_transaction_leaves_library_unchanged(imported: Paths, apps
 
     real = apply_mod.apply_plan
 
-    def explode(plan, w, g):
-        real(plan, w, g)
+    def explode(plan, w, g, *rest):
+        real(plan, w, g, *rest)
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(sync, "apply_plan", explode)

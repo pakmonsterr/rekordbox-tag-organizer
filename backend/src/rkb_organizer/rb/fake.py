@@ -13,7 +13,9 @@ import itertools
 from contextlib import contextmanager
 from typing import Iterator
 
-from .models import LibraryState, Tag, TagGroup, Track
+from .models import (PL_FOLDER, PL_SMART, ROOT_PARENT, Conditions, LibraryState, Playlist, Tag,
+                     TagGroup, Track, pl_owner_key, smart_list_xml)
+from .playlist_xml import XmlChange
 from .writer import OwnershipError, WriteError
 
 
@@ -24,6 +26,7 @@ class FakeWriter:
         self._ids = ids
         self.created: list[str] = []
         self.changed_rows = 0
+        self.xml_changes: list[XmlChange] = []
 
     def _bump(self, n: int = 1) -> None:
         self.changed_rows += n
@@ -36,7 +39,7 @@ class FakeWriter:
     def _new_id(self) -> str:
         while True:
             i = str(next(self._ids))
-            if i not in self.state.groups and i not in self.state.tags:
+            if i not in self.state.groups and i not in self.state.tags and i not in self.state.playlists:
                 return i
 
     def _created(self, i: str) -> str:
@@ -141,7 +144,6 @@ class FakeWriter:
         self._bump()
         return 1
 
-
     def set_comment(self, content_id: str, old: str, new: str) -> None:
         t = self.state.tracks.get(content_id)
         if t is None:
@@ -149,6 +151,62 @@ class FakeWriter:
         if t.comment != old:
             raise WriteError(f"track {content_id}: comment changed since the preview")
         self.state.tracks[content_id] = Track(t.id, t.title, t.path, new)
+        self._bump()
+
+    # --- genre playlists (R-SYNC-12) --------------------------------------------
+
+    def _check_owned_pl(self, playlist_id: str) -> None:
+        if self._owned is not None and pl_owner_key(playlist_id) not in self._owned:
+            raise OwnershipError(f"playlist {playlist_id} is not owned by rkb-organizer")
+
+    def _playlist(self, playlist_id: str) -> Playlist:
+        if playlist_id not in self.state.playlists:
+            raise WriteError(f"playlist {playlist_id} not found")
+        return self.state.playlists[playlist_id]
+
+    def _check_folder(self, parent_id: str) -> None:
+        if parent_id != ROOT_PARENT and self._playlist(parent_id).attribute != PL_FOLDER:
+            raise WriteError(f"playlist {parent_id} is not a folder")
+
+    def create_playlist(self, name: str, parent_id: str, seq: int,
+                        conditions: Conditions | None = None) -> str:
+        self._check_folder(parent_id)
+        i = self._new_id()
+        attr = PL_FOLDER if conditions is None else PL_SMART
+        smart = None if conditions is None else smart_list_xml(i, conditions)
+        self.state.playlists[i] = Playlist(i, name, attr, parent_id, seq, smart)
+        self.xml_changes.append(XmlChange("add", i, parent_id, attr))
+        if self._owned is not None:
+            self._owned.add(pl_owner_key(i))
+        self._bump()
+        return i
+
+    def update_playlist(self, playlist_id: str, *, name: str | None = None,
+                        parent_id: str | None = None, seq: int | None = None,
+                        conditions: Conditions | None = None) -> None:
+        self._check_owned_pl(playlist_id)
+        p = self._playlist(playlist_id)
+        if parent_id is not None:
+            self._check_folder(parent_id)
+        if conditions is not None and p.attribute != PL_SMART:
+            raise WriteError(f"playlist {playlist_id} is not an intelligent playlist")
+        if name is None and parent_id is None and seq is None and conditions is None:
+            return
+        self.state.playlists[playlist_id] = Playlist(
+            p.id, p.name if name is None else name, p.attribute,
+            p.parent_id if parent_id is None else parent_id, p.seq if seq is None else seq,
+            p.smart_list if conditions is None else smart_list_xml(p.id, conditions))
+        self.xml_changes.append(XmlChange("update", p.id, parent_id or p.parent_id, p.attribute))
+        self._bump()
+
+    def delete_playlist(self, playlist_id: str) -> None:
+        self._check_owned_pl(playlist_id)
+        self._playlist(playlist_id)
+        kids = sum(1 for p in self.state.playlists.values() if p.parent_id == playlist_id)
+        if kids:
+            raise WriteError(f"playlist folder {playlist_id} still holds {kids} item(s)")
+        del self.state.playlists[playlist_id]
+        self.xml_changes.append(XmlChange("remove", playlist_id))
         self._bump()
 
 

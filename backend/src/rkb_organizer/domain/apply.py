@@ -1,7 +1,8 @@
 """Execute a Plan through a writer (real `LibraryWriter` or `FakeWriter`).
 
 Order: groups → tags (create, rename, move, reorder) → deleted tags →
-link removals → link adds → group deletes → track comments. The caller runs this inside one
+link removals → link adds → group deletes → track comments → genre playlists
+(create, parents first → change → delete, deepest first). The caller runs this inside one
 writer session/transaction (R-SYNC-7) and only then saves the graph and the
 snapshot it returns.
 """
@@ -13,7 +14,7 @@ from typing import Protocol
 
 from .graph import Graph
 from .planner import Plan
-from .snapshot import NodeEntry, TaxonomySnapshot
+from .snapshot import NodeEntry, PlaylistEntry, TaxonomySnapshot
 
 
 class TagWriter(Protocol):
@@ -27,14 +28,20 @@ class TagWriter(Protocol):
     def add_link(self, content_id: str, tag_id: str) -> str | None: ...
     def remove_link(self, content_id: str, tag_id: str) -> int: ...
     def set_comment(self, content_id: str, old: str, new: str) -> None: ...
+    def create_playlist(self, name: str, parent_id: str, seq: int, conditions=None) -> str: ...
+    def update_playlist(self, playlist_id: str, *, name=None, parent_id=None, seq=None,
+                        conditions=None) -> None: ...
+    def delete_playlist(self, playlist_id: str) -> None: ...
 
 
 class PlanBlocked(RuntimeError):
     pass
 
 
-def apply_plan(plan: Plan, writer: TagWriter, graph: Graph) -> Graph:
-    """Apply `plan`; return the updated graph (new IDs, groups, names). `graph` is untouched."""
+def apply_plan(plan: Plan, writer: TagWriter, graph: Graph,
+               playlist_ids: dict[str, str] | None = None) -> Graph:
+    """Apply `plan`; return the updated graph (new IDs, groups, names). `graph` is untouched.
+    `playlist_ids`, if given, receives path -> row ID of every genre playlist."""
     if plan.blocked:
         raise PlanBlocked(f"{len(plan.conflicts)} unresolved conflict(s)")
     g = graph.copy()
@@ -62,12 +69,32 @@ def apply_plan(plan: Plan, writer: TagWriter, graph: Graph) -> Graph:
         writer.delete_group(op.group_id)
     for op in plan.comments:
         writer.set_comment(op.track, op.old, op.new)
+
+    ids = {p: e.id for p, e in plan.playlists.items() if e.id}
+
+    def ref(r: str) -> str:
+        return r[1:] if r.startswith("@") else ids[r]
+
+    for op in sorted(plan.create_playlists, key=lambda o: o.path.count("/")):
+        ids[op.path] = writer.create_playlist(op.name, ref(op.parent), op.seq, op.conditions)
+    for op in plan.update_playlists:
+        writer.update_playlist(op.playlist_id, name=op.name,
+                               parent_id=ref(op.parent) if op.parent else None,
+                               seq=op.seq, conditions=op.conditions)
+    for op in sorted(plan.delete_playlists, key=lambda o: -o.path.count("/")):
+        writer.delete_playlist(op.playlist_id)
+    if playlist_ids is not None:
+        playlist_ids.update({p: i for p, i in ids.items() if p in plan.playlists})
     return g
 
 
-def next_snapshot(plan: Plan, applied_graph: Graph, now: datetime | None = None) -> TaxonomySnapshot:
+def next_snapshot(plan: Plan, applied_graph: Graph, now: datetime | None = None,
+                  playlist_ids: dict[str, str] | None = None) -> TaxonomySnapshot:
+    ids = playlist_ids or {}
     return TaxonomySnapshot(
         last_sync=(now or datetime.now(timezone.utc)).isoformat(),
         nodes={k: NodeEntry(n.rb_tag_id, n.name, n.parents) for k, n in applied_graph.nodes.items()},
         tracks=dict(plan.tracks),
+        playlists={p: PlaylistEntry(e.id or ids.get(p), e.kind) for p, e in plan.playlists.items()
+                   if e.id or p in ids},
     )

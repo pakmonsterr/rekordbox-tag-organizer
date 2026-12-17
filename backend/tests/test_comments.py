@@ -210,9 +210,11 @@ def test_toggling_after_preview_aborts_commit(imported: Paths, apps):  # noqa: F
 
 def test_settings_defaults_and_bad_file(tmp_path: Path):
     p = Paths(tmp_path / "lib", tmp_path / "data")
-    assert load_settings(p) == {"genre_comments": False}
+    off = {"genre_comments": False, "genre_playlists": False, "playlist_folders": {}}
+    assert load_settings(p) == off
     p.data_dir.mkdir()
     p.settings_file.write_text("{broken")
-    assert load_settings(p) == {"genre_comments": False}
-    assert save_settings(p, {"genre_comments": True, "other": 1}) == {"genre_comments": True}
-    assert load_settings(p) == {"genre_comments": True}
+    assert load_settings(p) == off
+    on = {**off, "genre_comments": True}
+    assert save_settings(p, {"genre_comments": True, "other": 1}) == on
+    assert load_settings(p) == on

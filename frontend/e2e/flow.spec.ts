@@ -370,6 +370,39 @@ test.describe.serial("main path", () => {
     await expect(page.getByTestId("confirm-why")).toHaveText("Already in sync.");
   });
 
+  test("R-SYNC-12 genre playlists: on makes them in the chosen folder, off removes them", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Sync", exact: true }).click();
+    await expect(page.getByTestId("confirm-why")).toHaveText("Already in sync.");
+    const toggle = page.getByTestId("genre-playlists");
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    const changes = page.getByTestId("playlist-changes");
+    await expect(changes).toContainText("Genre playlists (");
+    await expect(changes).toContainText("Comments contains #");
+    await expect(page.getByTestId("sync-summary")).toContainText("genre playlists created");
+    // pick one of the owner's folders for the first top genre: the preview follows
+    const pick = page.locator("[data-testid^=folder-]").first();
+    const folder = await pick.locator("option").nth(1).textContent();
+    await pick.selectOption({ index: 1 });
+    await expect(changes).toContainText(`in ${folder!.split(" › ").pop()}`);
+    await page.getByTestId("confirm").click();
+    await page.getByTestId("confirm-yes").click();
+    await expect(page.getByText(/Synced\. Backup:/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("confirm-why")).toHaveText("Already in sync.");
+    await expect(changes).toHaveCount(0);
+
+    await page.reload();
+    await page.getByRole("button", { name: "Sync", exact: true }).click();
+    await expect(toggle).toBeChecked(); // remembered
+    await toggle.uncheck();
+    await expect(changes).toContainText("remove");
+    await page.getByTestId("confirm").click();
+    await page.getByTestId("confirm-yes").click();
+    await expect(page.getByText(/Synced\. Backup:/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("confirm-why")).toHaveText("Already in sync.");
+  });
+
   test("P6.6 deleting a used genre forces a choice", async ({ page }) => {
     await page.goto("/");
     await focus(page, "kpop");
